@@ -576,7 +576,8 @@ db, _ := sql.Open("postgres", os.Getenv("DATABASE_URL"))
 | `MATCHI_BASE_URL` | - | ✅ | MATCHi (default: `https://www.matchi.se`) |
 | `MATCHI_USERNAME` | - | ✅ | MATCHi-användare (hemligt, i `go-api-secrets`) |
 | `MATCHI_PASSWORD` | - | ✅ | MATCHi-lösenord (hemligt, i `go-api-secrets`) |
-| `MATCHI_CUSTOMER_ID` | - | ✅ | MATCHi-kundnummer (default: `1660773`) |
+| `MATCHI_CUSTOMER_ID` | - | ✅ | MATCHi-kundnummer för synkade kommunbokningar (default: `1660773`) |
+| `MATCHI_LINK_CUSTOMER_ID` | - | ✅ | MATCHi-kundnummer för bokningar via "Boka i MATCHi" (default: `7067`) |
 | `SYNC_DAYS` | - | ✅ | Hur många dagar som speglas (default: `21`) |
 | `SYNC_ORGANIZATION_FILTER` | - | ✅ | Regex som filtrerar vilka bokningar som speglas (tomt = alla) |
 | `SYNC_REMOVE_ORPHANS` | - | ✅ | `true` avbokar bokningar som försvunnit från det kommunala systemet (default: `false`) |
@@ -694,6 +695,10 @@ Serveraten hämtar bokningen från det kommunala systemet i ett smalt fönster
 runtiden och använder **kommunens** tider - klientens tider används bara för
 att hitta bokningen. Tiden avrundas till hela och halva timmar, precis som
 vid synkroniseringen.
+
+> **Kund:** bokningen görs på `MATCHI_LINK_CUSTOMER_ID` (default `7067`),
+> alltså medlemskunden - inte på kommunens kund (`MATCHI_CUSTOMER_ID`,
+> "Kommunbokning") som synkroniseringen använder.
 
 På `/bookings` visas en knapp "Boka i MATCHi" på de bokningar som inte är
 bokade i MATCHi, har en koppling i `court_mappings` och ligger i framtiden.
