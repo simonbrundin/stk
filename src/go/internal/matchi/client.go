@@ -118,6 +118,12 @@ func (c *Client) login(ctx context.Context) error {
 
 		if attempt < loginAttempts {
 			log.Printf("matchi: inloggningen misslyckades (försök %d av %d): %v", attempt, loginAttempts, err)
+
+			// Cookie-jarret töms mellan försöken. En gammal session kan annars
+			// göra att MATCHi skickar vidare in i administrationen, så att
+			// inloggningsformuläret aldrig visas.
+			c.resetSession()
+
 			time.Sleep(loginRetryDelay * time.Duration(attempt))
 		}
 	}
@@ -143,6 +149,13 @@ func (c *Client) loginOnce(ctx context.Context) error {
 	body, err := readBody(resp)
 	if err != nil {
 		return fmt.Errorf("matchi: read login page: %w", err)
+	}
+
+	// En giltig session gör att MATCHi skickar vidare in i administrationen
+	// i stället för att visa Keycloaks inloggningsformulär. Då finns inga
+	// sessionsparametrar att plocka ut, men vi är redan inloggade.
+	if c.isAuthenticated(resp) {
+		return nil
 	}
 
 	realmURL := c.realmURLFrom(resp.Request.URL)
@@ -184,6 +197,36 @@ func (c *Client) loginOnce(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// isAuthenticated avgör om svaret visar att vi redan är inloggade i MATCHi.
+//
+// En giltig session gör att MATCHi skickar vidare till administrationen,
+// medan en utgången session landar på Keycloaks inloggningssida.
+func (c *Client) isAuthenticated(resp *http.Response) bool {
+	if resp == nil || resp.Request == nil || resp.Request.URL == nil {
+		return false
+	}
+
+	target := resp.Request.URL
+	base := hostOf(c.baseURL)
+
+	if target.Host != base && !strings.HasSuffix(target.Host, "."+base) {
+		return false
+	}
+
+	return !strings.HasPrefix(target.Path, "/login")
+}
+
+// resetSession tömmer cookie-jarret, så att nästa inloggningsförsök börjar
+// från en ren session.
+func (c *Client) resetSession() {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return
+	}
+
+	c.httpClient.Jar = jar
 }
 
 // ensureLogin loggar in om sessionen saknas eller är för gammal.
