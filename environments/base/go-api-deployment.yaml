@@ -60,6 +60,10 @@ spec:
               value: "628,629,630,631,632,751,633,634,635,636,637"
             - name: MATCHI_CUSTOMER_ID
               value: "1660773"
+            # Kund-id for bokningar som skapas via "Boka i MATCHi"-knappen.
+            # Synkroniseringen av kommunens bokningar gor MATCHI_CUSTOMER_ID.
+            - name: MATCHI_LINK_CUSTOMER_ID
+              value: "7067"
             - name: SYNC_DAYS
               value: "21"
             # Tomt filter speglar ALL bokningar for de mappade resurserna.
