@@ -26,6 +26,14 @@ const DefaultDays = 21
 // DefaultLocationName är tidszonen anläggningarna ligger i.
 const DefaultLocationName = "Europe/Stockholm"
 
+// DefaultLinkCustomerID är MATCHis kund-id som används för bokningar som
+// skapas via "Boka i MATCHi"-knappen.
+//
+// Synkroniseringen av kommunens bokningar görs på kommunens kund
+// ("Kommunbokning"), medan de bokningar som görs manuellt ska hamna på den
+// medlemskund som står för bokningen.
+const DefaultLinkCustomerID int64 = 7067
+
 // KommunClient hämtar bokningar från det kommunala bokningssystemet.
 type KommunClient interface {
 	GetAppointments(ctx context.Context, from, to time.Time) ([]actorsmartbook.Appointment, error)
@@ -56,6 +64,11 @@ type Config struct {
 
 	// CustomerID är MATCHis kund-id som bokningarna görs för.
 	CustomerID int64
+
+	// LinkCustomerID är MATCHis kund-id som bokningar skapade via
+	// "Boka i MATCHi"-knappen görs för. Noll betyder att
+	// DefaultLinkCustomerID används.
+	LinkCustomerID int64
 
 	// OrganizationFilter är ett reguljärt uttryck som filtrerar vilka
 	// bokningar i det kommunala systemet som ska speglas. Tomt filter
@@ -91,6 +104,9 @@ func DefaultLocation() *time.Location {
 func New(kommun KommunClient, matchiClient MatchiClient, store Store, config Config, loc *time.Location) *Syncer {
 	if config.Days <= 0 {
 		config.Days = DefaultDays
+	}
+	if config.LinkCustomerID <= 0 {
+		config.LinkCustomerID = DefaultLinkCustomerID
 	}
 	if loc == nil {
 		loc = DefaultLocation()

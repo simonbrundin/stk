@@ -78,6 +78,10 @@ type LinkResult struct {
 // Link bokar en tid i MATCHi för en bokning i det kommunala systemet och
 // sparar kopplingen mellan dem.
 //
+// Bokningen görs för Config.LinkCustomerID, som är den medlemskund som
+// trycker på "Boka i MATCHi"-knappen. Synkroniseringen av kommunens egna
+// bokningar görs däremot för Config.CustomerID.
+//
 // Tiden avrundas till hela och halva timmar, precis som i den vanliga
 // synkroniseringen, så att bokningen aldrig blir kortare än den kommunala
 // bokningen.
@@ -114,7 +118,7 @@ func (s *Syncer) Link(ctx context.Context, req LinkRequest) (*LinkResult, error)
 		CourtName:  court.MatchiCourtName,
 		Start:      start,
 		End:        end,
-		CustomerID: s.config.CustomerID,
+		CustomerID: s.config.LinkCustomerID,
 		Comment:    commentFor(appointment),
 	})
 	if err != nil {

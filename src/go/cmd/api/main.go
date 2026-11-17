@@ -197,6 +197,7 @@ func main() {
 			sync.Config{
 				Days:               envInt("SYNC_DAYS", sync.DefaultDays),
 				CustomerID:         int64(envInt("MATCHI_CUSTOMER_ID", 0)),
+				LinkCustomerID:     int64(envInt("MATCHI_LINK_CUSTOMER_ID", int(sync.DefaultLinkCustomerID))),
 				OrganizationFilter: os.Getenv("SYNC_ORGANIZATION_FILTER"),
 				RemoveOrphans:      os.Getenv("SYNC_REMOVE_ORPHANS") == "true",
 			},

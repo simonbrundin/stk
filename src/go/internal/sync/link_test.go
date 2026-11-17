@@ -53,6 +53,70 @@ func TestLinkBooksAndStoresConnection(t *testing.T) {
 	}
 }
 
+func TestLinkBooksOnLinkCustomer(t *testing.T) {
+	loc := time.UTC
+	start := time.Date(2026, 11, 6, 11, 0, 0, 0, loc)
+	end := time.Date(2026, 11, 6, 13, 0, 0, 0, loc)
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+	matchiClient := &fakeMatchi{}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 21, CustomerID: 1660773}, loc)
+
+	if _, err := syncer.Link(context.Background(), LinkRequest{
+		AppointmentID: 1,
+		Start:         start,
+		End:           end,
+	}); err != nil {
+		t.Fatalf("Link: %v", err)
+	}
+
+	if len(matchiClient.booked) != 1 {
+		t.Fatalf("bokat %d gånger, vill ha 1", len(matchiClient.booked))
+	}
+
+	if got := matchiClient.booked[0].CustomerID; got != DefaultLinkCustomerID {
+		t.Errorf("kund-id = %d, vill ha %d", got, DefaultLinkCustomerID)
+	}
+}
+
+func TestLinkUsesConfiguredLinkCustomer(t *testing.T) {
+	loc := time.UTC
+	start := time.Date(2026, 11, 6, 11, 0, 0, 0, loc)
+	end := time.Date(2026, 11, 6, 13, 0, 0, 0, loc)
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+	matchiClient := &fakeMatchi{}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	syncer := New(kommun, matchiClient, db, Config{
+		Days:           21,
+		CustomerID:     1660773,
+		LinkCustomerID: 4242,
+	}, loc)
+
+	if _, err := syncer.Link(context.Background(), LinkRequest{
+		AppointmentID: 1,
+		Start:         start,
+		End:           end,
+	}); err != nil {
+		t.Fatalf("Link: %v", err)
+	}
+
+	if len(matchiClient.booked) != 1 {
+		t.Fatalf("bokat %d gånger, vill ha 1", len(matchiClient.booked))
+	}
+
+	if got := matchiClient.booked[0].CustomerID; got != 4242 {
+		t.Errorf("kund-id = %d, vill ha 4242", got)
+	}
+}
+
 func TestLinkNormalizesTimes(t *testing.T) {
 	loc := time.UTC
 	start := time.Date(2026, 11, 6, 11, 5, 0, 0, loc)
