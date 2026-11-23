@@ -1000,6 +1000,8 @@ cd src/nuxt && NUXT_PAGES_BUILD=true NUXT_APP_BASE_URL=/stk/ \
 
 `.github/workflows/pages.yaml` kör detta och publicerar till GitHub Pages.
 Schemat (`0 5 * * *`) bygger om sajten varje morgon så att menyn är färsk.
+Dessutom triggas samma workflow (`workflow_dispatch`) av ett cronjob på
+pxe-serven varje måndag kl 03:00 - se "Veckovis lunchdeploy" nedan.
 Sidans data bäddas in i den prerenderade HTML:en - ingen runtime-fetch.
 
 > **GitHub Pages** måste ha "Source: GitHub Actions" inställt i
@@ -1028,6 +1030,26 @@ GitHub Actions. Körningen sker automatiskt varje morgon kl. 06:00
 | `.github/workflows/pr-preview.yaml` | PR öppnad/uppdaterad | Bygger samma images med taggen `pr-<NUM>-<sha>` och skapar overlayn `environments/pr/<NUM>/` (base + images + egen HTTPRoute) |
 | `.github/workflows/pr-preview.yaml` | PR stängd          | Tar bort overlayn och uppdaterar `environments/pr/kustomization.yaml`       |
 | `.github/workflows/pages.yaml`      | push/schemalagd    | Hämtar lunchmenyn, bygger statisk sajt och publicerar `/lunch` på GitHub Pages |
+
+### Veckovis lunchdeploy (cronjob på pxe)
+
+Veckotrigger för lunchsidan körs från **pxe-serven**, inte från GitHub
+Actions. Anledningen är att GitHub Actions schemaläggning är UTC-baserad
+och kan fördröjas; pxe kör i `Europe/Stockholm` så 03:00 är 03:00 lokal
+tid året om.
+
+| Del                        | Plats                                          |
+| -------------------------- | ---------------------------------------------- |
+| Skript                     | `scripts/trigger-lunch-deploy.sh` (i repot)     |
+| Installering på pxe        | `~/bin/trigger-lunch-deploy.sh`                 |
+| Token                      | `~/.config/stk/github-token` (0600, PAT)        |
+| Cronentry                  | `0 3 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1` |
+
+Skriptet POST:ar till
+`/repos/simonbrundin/stk/actions/workflows/pages.yaml/dispatches` med
+`ref=main`. Token behöver behörigheten **Actions: read and write** på
+repot. Loggen i `~/log/lunch-deploy.log` visar resultatet av varje körning
+(HTTP 204 = ok).
 
 ### Image-namn
 
