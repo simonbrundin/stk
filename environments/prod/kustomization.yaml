@@ -15,13 +15,13 @@ resources:
 images:
 - name: nuxt-app
   newName: ghcr.io/simonbrundin/repo-template-nuxt-app
-  newTag: ecdfe2902b2f8e21aeb28eae412184c8a5b0e755
+  newTag: 225fe250687d99239b77c80192d15c8dd9f6bfc8
 - name: go-api
   newName: ghcr.io/simonbrundin/repo-template-go-api
-  newTag: ecdfe2902b2f8e21aeb28eae412184c8a5b0e755
+  newTag: 225fe250687d99239b77c80192d15c8dd9f6bfc8
 - name: rust-api
   newName: ghcr.io/simonbrundin/repo-template-rust-api
-  newTag: ecdfe2902b2f8e21aeb28eae412184c8a5b0e755
+  newTag: 225fe250687d99239b77c80192d15c8dd9f6bfc8
 patches:
 - target:
     kind: Deployment
