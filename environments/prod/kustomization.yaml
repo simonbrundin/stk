@@ -11,6 +11,7 @@ resources:
 - ../base
 - ./db
 - ./secrets
+- db-backups.yaml
 - httproute.yaml
 - security-policy.yaml
 images:

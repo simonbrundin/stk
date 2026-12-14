@@ -37,3 +37,14 @@ spec:
 
   monitoring:
     enablePodMonitor: true
+
+  # Backupen tas på en replik när en sådan finns - med en instans blir
+  # det primary. Barman Cloud är WAL-arkiverare; destination, nycklar och
+  # retention ligger i ObjectStore repo-template-db-backups.
+  backup:
+    target: prefer-standby
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: repo-template-db-backups

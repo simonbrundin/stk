@@ -1,0 +1,41 @@
+# Objektlagring för Barman Cloud-pluginen. Samma R2-bucket som de andra
+# apparna i klustret; varje databas får en egen sökväg.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: repo-template-db-backups
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    destinationPath: s3://plan-backups/stk-db
+    endpointURL: >-
+      https://eacb088cc62989f84cdcd8788a62d5ed.r2.cloudflarestorage.com
+    s3Credentials:
+      accessKeyId:
+        name: repo-template-db-backup
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: repo-template-db-backup
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+# Daglig base backup. WAL arkiveras kontinuerligt av barman; den här
+# körningen är startpunkten som point-in-time-recovery räknar från.
+# CNPG:s cron-format har sekunder som första fält - "0 30 2 * * *" är
+# alltså 02:30:00, en halvtimme efter de andra databasernas körningar.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: repo-template-db-daily
+spec:
+  cluster:
+    name: repo-template-db
+  immediate: true
+  schedule: "0 30 2 * * *"
+  backupOwnerReference: self
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
