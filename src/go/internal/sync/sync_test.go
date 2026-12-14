@@ -441,3 +441,71 @@ func TestSyncNormalizesTimes(t *testing.T) {
 		t.Errorf("slut = %s, vill ha %s", booked.End, want)
 	}
 }
+
+// TestSyncDryRunMakesNoChanges verifierar att DryRun bara rapporterar vad som
+// skulle hända - varken MATCHi eller databasen rörs.
+func TestSyncDryRunMakesNoChanges(t *testing.T) {
+	loc := time.UTC
+	start := time.Date(2026, 11, 6, 11, 0, 0, 0, loc)
+	end := time.Date(2026, 11, 6, 13, 0, 0, 0, loc)
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+	matchiClient := &fakeMatchi{}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	// En bokning som försvunnit ur det kommunala systemet. Den måste ligga
+	// inom synkperioden, som räknas från dagens datum.
+	orphanStart := time.Now().In(loc).Truncate(time.Hour).Add(24 * time.Hour)
+	if err := db.UpsertBooking(context.Background(), store.Booking{
+		KommunAppointmentID: 99,
+		KommunResourceID:    628,
+		MatchiCourtID:       11344,
+		MatchiSlotID:        "slot-99",
+		StartTime:           orphanStart,
+		EndTime:             orphanStart.Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("UpsertBooking: %v", err)
+	}
+
+	syncer := New(kommun, matchiClient, db, Config{
+		Days:          21,
+		CustomerID:    1660773,
+		RemoveOrphans: true,
+		DryRun:        true,
+	}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !report.DryRun {
+		t.Error("rapporten markerar inte dry run")
+	}
+
+	if report.Created != 1 {
+		t.Errorf("created = %d, vill ha 1", report.Created)
+	}
+
+	if report.Orphans != 1 {
+		t.Errorf("orphans = %d, vill ha 1", report.Orphans)
+	}
+
+	if len(matchiClient.booked) != 0 {
+		t.Errorf("bokade %d gånger i dry run, vill ha 0", len(matchiClient.booked))
+	}
+
+	if len(matchiClient.cancel) != 0 {
+		t.Errorf("avbokade %d gånger i dry run, vill ha 0", len(matchiClient.cancel))
+	}
+
+	if booking, err := db.FindBooking(context.Background(), 1, 11344); err != nil || booking != nil {
+		t.Errorf("dry run skrev en bokning: %v, %v", booking, err)
+	}
+
+	if booking, err := db.FindBooking(context.Background(), 99, 11344); err != nil || booking == nil {
+		t.Errorf("dry run tog bort en bokning: %v, %v", booking, err)
+	}
+}

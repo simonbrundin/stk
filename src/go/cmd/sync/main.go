@@ -77,6 +77,7 @@ func run() error {
 		CustomerID:         int64(envInt("MATCHI_CUSTOMER_ID", 0)),
 		OrganizationFilter: os.Getenv("SYNC_ORGANIZATION_FILTER"),
 		RemoveOrphans:      os.Getenv("SYNC_REMOVE_ORPHANS") == "true",
+		DryRun:             os.Getenv("SYNC_DRY_RUN") == "true",
 	}, kommunClient.Location())
 
 	report, err := syncer.Run(ctx)

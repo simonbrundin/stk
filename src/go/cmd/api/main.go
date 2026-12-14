@@ -200,6 +200,7 @@ func main() {
 				LinkCustomerID:     int64(envInt("MATCHI_LINK_CUSTOMER_ID", int(sync.DefaultLinkCustomerID))),
 				OrganizationFilter: os.Getenv("SYNC_ORGANIZATION_FILTER"),
 				RemoveOrphans:      os.Getenv("SYNC_REMOVE_ORPHANS") == "true",
+				DryRun:             os.Getenv("SYNC_DRY_RUN") == "true",
 			},
 			actorsmartbookClient.Location(),
 		)

@@ -79,6 +79,11 @@ type Config struct {
 	// systemet ska avbokas i MATCHi. Standard är att lämna dem ifred,
 	// eftersom en bokning kan döljas i det kommunala systemet.
 	RemoveOrphans bool
+
+	// DryRun rapporterar bara vad som skulle göras. Varken MATCHi eller
+	// databasen rörs, vilket gör att dev-miljön kan köra synkroniseringen
+	// utan att skriva i det skarpa MATCHi-kontot.
+	DryRun bool
 }
 
 // Syncer speglar bokningar från det kommunala systemet till MATCHi.
@@ -151,6 +156,10 @@ type Report struct {
 	// @Example		0
 	Orphans int `json:"orphans"`
 
+	// @Description	True om inget skrevs - rapporten är bara en simulering
+	// @Example		false
+	DryRun bool `json:"dry_run"`
+
 	// @Description	Fel som uppstod under synkroniseringen
 	Errors []string `json:"errors,omitempty"`
 }
@@ -175,7 +184,7 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 		return nil, fmt.Errorf("sync: hämta bokningar: %w", err)
 	}
 
-	report := &Report{From: from, To: to}
+	report := &Report{From: from, To: to, DryRun: s.config.DryRun}
 	filter, err := compileFilter(s.config.OrganizationFilter)
 	if err != nil {
 		return nil, err
@@ -263,6 +272,11 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 
 // createBooking bokar en tid i MATCHi och sparar bokningen i databasen.
 func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, report *Report) {
+	if s.config.DryRun {
+		report.Created++
+		return
+	}
+
 	result, err := s.matchiClient.Book(ctx, matchi.BookRequest{
 		CourtName:  court.MatchiCourtName,
 		Start:      start,
@@ -282,6 +296,11 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 
 // moveBooking flyttar en befintlig bokning i MATCHi.
 func (s *Syncer) moveBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, slotID string, start, end time.Time, report *Report) {
+	if s.config.DryRun {
+		report.Moved++
+		return
+	}
+
 	result, err := s.matchiClient.Move(ctx, matchi.MoveRequest{
 		SlotID:    slotID,
 		Start:     start,
@@ -300,6 +319,10 @@ func (s *Syncer) moveBooking(ctx context.Context, appointment actorsmartbook.App
 
 // saveBooking sparar en bokning i databasen.
 func (s *Syncer) saveBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, slot matchi.Slot, start, end time.Time, report *Report) {
+	if s.config.DryRun {
+		return
+	}
+
 	if err := s.store.UpsertBooking(ctx, store.Booking{
 		KommunAppointmentID: appointment.ID,
 		KommunResourceID:    court.KommunResourceID,
@@ -347,7 +370,7 @@ func (s *Syncer) handleOrphans(ctx context.Context, seen map[int64]bool, from, t
 
 		report.Orphans++
 
-		if !s.config.RemoveOrphans {
+		if !s.config.RemoveOrphans || s.config.DryRun {
 			continue
 		}
 

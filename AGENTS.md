@@ -581,6 +581,7 @@ db, _ := sql.Open("postgres", os.Getenv("DATABASE_URL"))
 | `SYNC_DAYS` | - | ✅ | Hur många dagar som speglas (default: `21`) |
 | `SYNC_ORGANIZATION_FILTER` | - | ✅ | Regex som filtrerar vilka bokningar som speglas (tomt = alla) |
 | `SYNC_REMOVE_ORPHANS` | - | ✅ | `true` avbokar bokningar som försvunnit från det kommunala systemet (default: `false`) |
+| `SYNC_DRY_RUN` | - | ✅ | `true` rapporterar bara vad som skulle göras - varken MATCHi eller databasen rörs (default: `false`, men `true` i dev) |
 
 ### Kommunens bokningssystem (Actor Smartbook)
 
@@ -715,6 +716,14 @@ Efter bokningen laddas jämförelsen om, så raden blir grön direkt.
 ### Synkronisering
 
 `cmd/sync` körs av cronjobbet `matchi-sync` (dagligen 03:00, Europe/Stockholm).
+
+Dev delar MATCHi-konto med prod, så dev-overlayn sätter `SYNC_DRY_RUN=true`
+både på cronjobbet och på `go-api` (för manuella `POST /sync`). En dry run
+bokar, flyttar och avbokar ingenting och skriver inget i databasen - den
+skriver bara rapporten, med `"dry_run": true`. Utan dry run skulle devs
+nästan tomma databas göra att varje kommunbokning sågs som ny och bokades i
+det skarpa MATCHi-kontot.
+
 Synkroniseringen är idempotent och **självåterställande**:
 
 | Läge i databasen | Läge i MATCHi          | Åtgärd                |

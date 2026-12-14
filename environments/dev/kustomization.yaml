@@ -45,6 +45,13 @@ patches:
             secretKeyRef:
               name: repo-template-db-neon
               key: DATABASE_URL
+      # Samma dry run som cronjobbet, så att ett manuellt POST /sync i dev
+      # inte skriver i det skarpa MATCHi-kontot.
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: SYNC_DRY_RUN
+          value: "true"
   # Synkroniseringen mot MATCHi läser samma databas.
   - target:
       kind: CronJob
@@ -66,4 +73,17 @@ patches:
     patch: |-
       - op: replace
         path: /spec/suspend
-        value: true
+        value: false
+
+  # Dev delar MATCHi-konto med prod, så synkroniseringen körs i dry run: den
+  # rapporterar vad som skulle bokas, flyttas och avbokas utan att röra
+  # varken MATCHi eller databasen.
+  - target:
+      kind: CronJob
+      name: matchi-sync
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: SYNC_DRY_RUN
+          value: "true"
