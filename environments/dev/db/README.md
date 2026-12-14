@@ -9,7 +9,7 @@ API:erna mot Neon (Lakebase Postgres, EU-regionen).
 | ------------------- | ---------- | ---------------------------------------------- |
 | `neon.env`          | Ja         | Anslutningssträngar (skälligheter)             |
 | `neon.env.example`  | Nej        | Mall - kopiera till `neon.env`                 |
-| `kustomization.yaml`| Nej        | Genererar Secreten `repo-template-db-neon`     |
+| `kustomization.yaml`| Nej        | Genererar Secreten `stk-db-neon`     |
 | `seeds-job.yaml`    | Nej        | Job som kör `seeds.sql` mot Neon               |
 
 Neon-projektet **STK** har en branch, `dev`, som bara används av dev-miljön.
@@ -44,7 +44,7 @@ och diffar schemat mot den. Ingen extra databas behövs på Neon.
 ### Seed-data
 
 Atlas applicerar bara `schema.sql`. `seeds.sql` ligger i ConfigMap:en
-`repo-template-db-schema` men körs av Jobben `db-seeds` (`seeds-job.yaml`),
+`stk-db-schema` men körs av Jobben `db-seeds` (`seeds-job.yaml`),
 som väntar tills Atlas har skapat tabellerna. Seeds är idempotenta, så
 Jobben kan köras om utan att rader dubblas. Prod-overlayn tar bort
 `seeds.sql` ur ConfigMap:en och har ingen Job - ingen seed-data hamnar i prod.

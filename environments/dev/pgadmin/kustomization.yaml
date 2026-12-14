@@ -13,5 +13,5 @@ helmCharts:
     repo: https://helm.runix.net
     version: "1.70.4"
     releaseName: pgadmin4
-    namespace: repo-template
+    namespace: stk
     valuesFile: ./pgadmin-values.yaml

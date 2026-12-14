@@ -18,16 +18,18 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
-	"github.com/simon/repo-template/internal/matchi"
-	"github.com/simon/repo-template/internal/occupancy"
-	"github.com/simon/repo-template/internal/store"
-	"github.com/simon/repo-template/internal/sync"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/mailer"
+	"github.com/simonbrundin/stk/internal/matchi"
+	"github.com/simonbrundin/stk/internal/notify"
+	"github.com/simonbrundin/stk/internal/occupancy"
+	"github.com/simonbrundin/stk/internal/store"
+	"github.com/simonbrundin/stk/internal/sync"
 )
 
-// @title			Repo Template API
+// @title			STK API
 // @version			1.0
-// @description		API for repo-template project
+// @description		API för Sundsvalls Tennisklubb
 // @BasePath		/
 
 func getDocsPath() string {
@@ -73,6 +75,44 @@ func withHost(specJSON []byte, host string) ([]byte, error) {
 	return json.Marshal(spec)
 }
 
+// conflictNotifier bygger notisen som mejlar personalen om nya konflikter.
+//
+// Noll returneras när SMTP inte är konfigurerat, så att API:t kan köras utan
+// mejl i utvecklingsmiljöer.
+func conflictNotifier() sync.Notifier {
+	m := mailer.New(mailer.Config{
+		Addr:        os.Getenv("MAIL_SMTP_ADDR"),
+		Username:    os.Getenv("MAIL_USERNAME"),
+		Password:    os.Getenv("MAIL_PASSWORD"),
+		From:        os.Getenv("MAIL_FROM"),
+		ReplyTo:     os.Getenv("MAIL_REPLY_TO"),
+		To:          splitList(os.Getenv("MAIL_TO")),
+		InsecureTLS: os.Getenv("MAIL_INSECURE_TLS") == "true",
+	})
+	if !m.Enabled() {
+		return nil
+	}
+
+	return &notify.EmailNotifier{
+		Mailer:  m,
+		BaseURL: os.Getenv("MAIL_BASE_URL"),
+	}
+}
+
+// splitList delar en kommaseparerad lista och tar bort tomma värden.
+func splitList(value string) []string {
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+
+	return result
+}
+
 func main() {
 	r := gin.Default()
 
@@ -107,7 +147,7 @@ func main() {
 			}
 			return withHost(spec, host)
 		},
-		Title: "Repo Template API",
+		Title: "STK API",
 		Theme: "dark",
 	}))
 
@@ -152,6 +192,7 @@ func main() {
 		matchi.DefaultTimeout,
 		nil,
 	)
+	matchiClient.SetTOTPSecret(os.Getenv("MATCHI_TOTP_SECRET"))
 	r.GET("/matchi/slots", matchi.ListSlots(matchiClient))
 	r.POST("/matchi/bookings", matchi.CreateBooking(matchiClient))
 	r.POST("/matchi/bookings/move", matchi.MoveBooking(matchiClient))
@@ -201,10 +242,20 @@ func main() {
 				OrganizationFilter: os.Getenv("SYNC_ORGANIZATION_FILTER"),
 				RemoveOrphans:      os.Getenv("SYNC_REMOVE_ORPHANS") == "true",
 				DryRun:             os.Getenv("SYNC_DRY_RUN") == "true",
+				VerifyAll:          os.Getenv("SYNC_VERIFY_ALL") == "true",
+				Notifier:           conflictNotifier(),
+				InvalidateCache:    occupancyService.Invalidate,
 			},
 			actorsmartbookClient.Location(),
 		)
 		r.POST("/sync", sync.RunSync(syncer))
+
+		// Konflikter: kommunens tid är upptagen i MATCHi. Kommunen har förtur,
+		// men medlemmen flyttas bara efter att en anställd godkänt förslaget.
+		r.GET("/conflicts", sync.ListConflicts(bookingStore))
+		r.POST("/conflicts/:id/approve", sync.ApproveConflict(syncer))
+		r.POST("/conflicts/:id/reject", sync.RejectConflict(syncer))
+		r.POST("/conflicts/:id/notified", sync.MarkConflictNotified(syncer))
 
 		// Bokning av en enskild kommunbokning i MATCHi. Cachen töms så att
 		// den nya bokningen syns direkt i jämförelsen.

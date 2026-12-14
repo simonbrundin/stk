@@ -130,7 +130,7 @@ func CancelBooking(client *Client) gin.HandlerFunc {
 			return
 		}
 
-		if err := client.Cancel(c.Request.Context(), req.SlotIDs); err != nil {
+		if err := client.Cancel(c.Request.Context(), req.SlotIDs, req.Refund); err != nil {
 			c.JSON(http.StatusBadGateway, ErrorResponse{Error: err.Error()})
 			return
 		}
@@ -144,6 +144,10 @@ type CancelRequest struct {
 	// @Description	MATCHis slot-id:n för de bokningar som ska avbokas
 	// @Example		["4a66b2f0-3177-4c9c-a7a5-3a54e44a9737"]
 	SlotIDs []string `json:"slot_ids" binding:"required"`
+
+	// @Description	Ge medlemmen full återbetalning vid avbokningen
+	// @Example		true
+	Refund bool `json:"refund"`
 }
 
 // parseDate tolkar ett datum i formatet YYYY-MM-DD.

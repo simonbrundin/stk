@@ -8,8 +8,8 @@ package mapping
 import (
 	"strings"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
-	"github.com/simon/repo-template/internal/store"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/store"
 )
 
 // Courts returnerar de MATCHi-banor som en bokning i det kommunala

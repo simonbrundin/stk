@@ -3,7 +3,7 @@
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
-  name: repo-template-db-backups
+  name: stk-db-backups
 spec:
   retentionPolicy: "30d"
   configuration:
@@ -12,10 +12,10 @@ spec:
       https://eacb088cc62989f84cdcd8788a62d5ed.r2.cloudflarestorage.com
     s3Credentials:
       accessKeyId:
-        name: repo-template-db-backup
+        name: stk-db-backup
         key: ACCESS_KEY_ID
       secretAccessKey:
-        name: repo-template-db-backup
+        name: stk-db-backup
         key: ACCESS_SECRET_KEY
     wal:
       compression: gzip
@@ -29,10 +29,10 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  name: repo-template-db-daily
+  name: stk-db-daily
 spec:
   cluster:
-    name: repo-template-db
+    name: stk-db
   immediate: true
   schedule: "0 30 2 * * *"
   backupOwnerReference: self

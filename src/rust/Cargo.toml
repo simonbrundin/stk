@@ -1,9 +1,9 @@
 [package]
-name = "repo-template-api"
+name = "stk-api"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "REST-API för repo-template byggd med Axum, Tokio och utoipa (OpenAPI) med Scalar UI"
+description = "REST-API för STK byggd med Axum, Tokio och utoipa (OpenAPI) med Scalar UI"
 license = "MIT"
 
 [dependencies]

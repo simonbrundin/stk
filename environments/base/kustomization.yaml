@@ -11,6 +11,7 @@ resources:
   - go-api-deployment.yaml
   - go-api-service.yaml
   - matchi-sync-cronjob.yaml
+  - matchi-verify-cronjob.yaml
   - rust-api-deployment.yaml
   - rust-api-service.yaml
   # Database resources are added by environment overlays.

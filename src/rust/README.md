@@ -1,6 +1,6 @@
 # Rust API (`src/rust`)
 
-REST-API för repo-template byggt med det mest etablerade Rust-stacket för
+REST-API för stk byggt med det mest etablerade Rust-stacket för
 REST-APIs: **Axum + Tokio + Tower + utoipa (OpenAPI) + Scalar UI**.
 
 Paritet med Go-API:t i [`src/go`](../go): samma endpoints, samma
@@ -51,8 +51,8 @@ cargo fmt                # formatering
 cargo build --release    # release-build
 
 # Docker
-docker build -t repo-template-api-rust .
-docker run --rm -p 8080:8080 repo-template-api-rust
+docker build -t stk-api-rust .
+docker run --rm -p 8080:8080 stk-api-rust
 ```
 
 ## Endpoints

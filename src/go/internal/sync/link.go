@@ -9,10 +9,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
-	"github.com/simon/repo-template/internal/mapping"
-	"github.com/simon/repo-template/internal/matchi"
-	"github.com/simon/repo-template/internal/store"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/mapping"
+	"github.com/simonbrundin/stk/internal/matchi"
+	"github.com/simonbrundin/stk/internal/store"
 )
 
 // lookupWindow är hur stor marginal runt bokningens tid som läses från det

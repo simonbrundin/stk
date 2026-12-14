@@ -16,13 +16,13 @@ resources:
 - security-policy.yaml
 images:
 - name: nuxt-app
-  newName: ghcr.io/simonbrundin/repo-template-nuxt-app
+  newName: ghcr.io/simonbrundin/stk-nuxt-app
   newTag: b142d74f35ea3f2d12f8a9c0da7ec8641b701435
 - name: go-api
-  newName: ghcr.io/simonbrundin/repo-template-go-api
+  newName: ghcr.io/simonbrundin/stk-go-api
   newTag: b142d74f35ea3f2d12f8a9c0da7ec8641b701435
 - name: rust-api
-  newName: ghcr.io/simonbrundin/repo-template-rust-api
+  newName: ghcr.io/simonbrundin/stk-rust-api
   newTag: b142d74f35ea3f2d12f8a9c0da7ec8641b701435
 patches:
 - target:
@@ -35,7 +35,7 @@ patches:
         name: DATABASE_URL
         valueFrom:
           secretKeyRef:
-            name: repo-template-db-app
+            name: stk-db-app
             key: uri
 - target:
     kind: CronJob
@@ -47,8 +47,47 @@ patches:
         name: DATABASE_URL
         valueFrom:
           secretKeyRef:
-            name: repo-template-db-app
+            name: stk-db-app
             key: uri
+- target:
+    kind: CronJob
+    name: matchi-verify
+  patch: |-
+    - op: add
+      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+      value:
+        name: DATABASE_URL
+        valueFrom:
+          secretKeyRef:
+            name: stk-db-app
+            key: uri
+- target:
+    kind: Deployment
+    name: go-api
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: MAIL_SMTP_ADDR
+        value: "stalwart-stalwart.stalwart.svc.cluster.local:465"
+- target:
+    kind: CronJob
+    name: matchi-sync
+  patch: |-
+    - op: add
+      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+      value:
+        name: MAIL_SMTP_ADDR
+        value: "stalwart-stalwart.stalwart.svc.cluster.local:465"
+- target:
+    kind: CronJob
+    name: matchi-verify
+  patch: |-
+    - op: add
+      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+      value:
+        name: MAIL_SMTP_ADDR
+        value: "stalwart-stalwart.stalwart.svc.cluster.local:465"
 - target:
     kind: Namespace
   patch: |-

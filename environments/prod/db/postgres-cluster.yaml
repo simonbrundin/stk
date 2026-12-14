@@ -1,10 +1,10 @@
 # Produktionsdatabas. CloudNativePG skapar själv Secret
-# repo-template-db-app med bl.a. nyckeln `uri`, som både API:t
+# stk-db-app med bl.a. nyckeln `uri`, som både API:t
 # (DATABASE_URL) och AtlasSchema läser.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: repo-template-db
+  name: stk-db
 spec:
   instances: 1
 
@@ -40,11 +40,11 @@ spec:
 
   # Backupen tas på en replik när en sådan finns - med en instans blir
   # det primary. Barman Cloud är WAL-arkiverare; destination, nycklar och
-  # retention ligger i ObjectStore repo-template-db-backups.
+  # retention ligger i ObjectStore stk-db-backups.
   backup:
     target: prefer-standby
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
       parameters:
-        barmanObjectName: repo-template-db-backups
+        barmanObjectName: stk-db-backups

@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
 )
 
 const (

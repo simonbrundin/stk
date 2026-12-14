@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/simon/repo-template/internal/store"
+	"github.com/simonbrundin/stk/internal/store"
 )
 
 // RunSync godoc

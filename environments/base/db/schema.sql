@@ -1,4 +1,4 @@
--- Schema for repo-template
+-- Schema för stk
 
 -- Users table
 CREATE TABLE IF NOT EXISTS users (

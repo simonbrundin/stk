@@ -342,7 +342,7 @@ import (
 
 // @title           Repo Template API
 // @version         1.0
-// @description     API for repo-template project
+// @description     API för STK
 // @BasePath        /
 
 func getDocsPath() string {
@@ -576,12 +576,20 @@ db, _ := sql.Open("postgres", os.Getenv("DATABASE_URL"))
 | `MATCHI_BASE_URL` | - | ✅ | MATCHi (default: `https://www.matchi.se`) |
 | `MATCHI_USERNAME` | - | ✅ | MATCHi-användare (hemligt, i `go-api-secrets`) |
 | `MATCHI_PASSWORD` | - | ✅ | MATCHi-lösenord (hemligt, i `go-api-secrets`) |
+| `MATCHI_TOTP_SECRET` | - | ✅ | Base32-hemligheten bakom kontots engångskod (hemligt, i `go-api-secrets`) |
 | `MATCHI_CUSTOMER_ID` | - | ✅ | MATCHi-kundnummer för synkade kommunbokningar (default: `1660773`) |
 | `MATCHI_LINK_CUSTOMER_ID` | - | ✅ | MATCHi-kundnummer för bokningar via "Boka i MATCHi" (default: `7067`) |
 | `SYNC_DAYS` | - | ✅ | Hur många dagar som speglas (default: `21`) |
 | `SYNC_ORGANIZATION_FILTER` | - | ✅ | Regex som filtrerar vilka bokningar som speglas (tomt = alla) |
 | `SYNC_REMOVE_ORPHANS` | - | ✅ | `true` avbokar bokningar som försvunnit från det kommunala systemet (default: `false`) |
 | `SYNC_DRY_RUN` | - | ✅ | `true` rapporterar bara vad som skulle göras - varken MATCHi eller databasen rörs (default: `false`, men `true` i dev) |
+| `MAIL_SMTP_ADDR` | - | ✅ | SMTP-server för konfliktnotiser (Stalwart, `:465` med implicit TLS) |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | - | ✅ | SMTP-konto (hemligt, i `go-api-secrets`) |
+| `MAIL_FROM` | - | ✅ | Avsändare, t.ex. `Baldershallen <simon@simonbrundin.com>` |
+| `MAIL_REPLY_TO` | - | ✅ | Svar ska gå till `info@baldershallen.se` |
+| `MAIL_TO` | - | ✅ | Mottagare, kommaseparerad |
+| `MAIL_INSECURE_TLS` | - | ✅ | `true` accepterar Stalwarts självsignerade certifikat |
+| `MAIL_BASE_URL` | - | ✅ | Adress till appen, används för länken i mejlet |
 
 ### Kommunens bokningssystem (Actor Smartbook)
 
@@ -642,38 +650,143 @@ MATCHi saknar officiellt admin-API, så klienten loggar in via Keycloak och
 använder MATCHis egna formulär (`/facility/booking/...`). Sessionen återanvänds
 i 30 minuter.
 
+**Kontot kräver engångskod (2FA).** Efter lösenordet svarar Keycloak med
+`login-otp.ftl`, och klienten räknar då fram koden ur `MATCHI_TOTP_SECRET`
+(RFC 6238, SHA-1, 6 siffror, 30 s) och postar den till sidans `loginAction`.
+Utan hemligheten avbryts inloggningen med ett tydligt fel i stället för att
+skicka fel lösenord upprepade gånger.
+
 Keycloaks `session_code` kan innehålla tecken som `_` och `.`. Klienten fångar
 därför parametervärdena med en generell teckenklass - en strikt alfanumerisk
 klass kapar värdet och gör att inloggningen intermittent misslyckas.
+
+### Avbokning och återbetalning
+
+MATCHis avbokningsformulär erbjuder tre val för `refundOption`:
+
+| Värde | Betydelse |
+| ----- | --------- |
+| `FULL_REFUND` | Avboka och ge full återbetalning |
+| `CUSTOMER_PAYS_FEE` | Full återbetalning, men kunden betalar serviceavgift |
+| `NO_REFUND` | Avboka utan återbetalning |
+
+`matchi.Cancel(ctx, slotIDs, refund)` använder `FULL_REFUND` när `refund` är
+satt och `NO_REFUND` annars. `sendNotification` är alltid `false` - medlemmen
+kontaktas manuellt.
 
 ### Tidsnormalisering
 
 Starttid avrundas **nedåt** till närmaste halvtimme och sluttid **uppåt**, så
 att en bokning aldrig blir kortare än den kommunala bokningen.
 
-### Jämförelse mot MATCHi (skrivläsande)
+### Dagsvyn på `/bookings`
 
-`GET /matchi/bookings?from=&to=` listar de bokningar i det kommunala
-systemet som **också** är bokade i MATCHi. Endpointen är strikt
-skrivläsande - den bokar, flyttar och avbokar aldrig något i MATCHi.
+`/bookings` visar **ett dygn i taget** och **en rad per bana**: välj datum
+med ‹ ›, datumfältet eller "Idag". Schemat läses från MATCHi
+(`GET /matchi/slots?date=`) och kommunens bokningar från Actor Smartbook för
+samma dygn.
 
-På `/bookings` markeras sådana tider grönt, med en badge "Bokad i MATCHi".
+| Färg | Betyder |
+| ---- | ------- |
+| Grön | Kommunbokning som är speglad i MATCHi (`bookings.status = synced`) |
+| Grå | Medlemsbokning - etiketten är kundens namn |
+| Röd | Konflikt: medlemmens bokning ligger i vägen för en kommunbokning |
+| Vit | Ledig tid |
 
-Så här fungerar jämförelsen:
+Etiketten visar **bara kundens namn** - tiden syns på tidsaxeln och i
+verktygstipset. Ett klick på ett block öppnar en detaljvy med bana, tid, typ,
+MATCHi-boknings-id, kommunens beskrivning och aktivitet. Escape eller klick
+utanför stänger vyn.
 
-1. Kopplingen mellan kommunresurs och MATCHi-bana hämtas ur
-   `court_mappings` (t.ex. "Baldershallen 1" ↔ "1. Idrottshall").
-2. Endast dagar som har bokningar läses från MATCHi - en period på 31 dagar
-   blir alltså betydligt färre anrop.
-3. En bokning räknas som bokad i MATCHi om den överlappar en bokad slot på
-   den kopplade banan.
+Kommunbokningarna kopplas till schemat på två sätt:
 
-> **Prestanda:** varje schema är en stor HTML-sida (~5 s per dag). Dagarna
-> hämtas parallellt (4 samtidigt) och cachas i 90 sekunder, så flera
-> besökare inte belastar MATCHi onödigt.
+1. **Exakt** - blockets `booking_id` finns i `bookings.matchi_booking_id`
+   (bokningen är skapad av synkroniseringen eller "Boka i MATCHi").
+2. **Täckning** - blocket överlappar en kommunbokning på samma mappade bana
+   (`court_mappings`). Det gör att kommunens bokningar syns även innan
+   synkroniseringen hunnit spara dem, t.ex. i dev där sync går i dry run.
 
-> **Ej mappade resurser:** resurser utan koppling i `court_mappings` (t.ex.
-> "Baldershallen Coworking-rum") markeras aldrig som bokade i MATCHi.
+Konflikter matchas mot `conflicts.member_booking_id`, eftersom en konflikt
+inte har något `matchi_booking_id` (ingenting bokades).
+
+Under schemat listas de kommunbokningar i dygnet som **inte** täcks av någon
+bokad tid i schemat, med knappen "Boka i MATCHi".
+
+> **Perioden:** kommunens API kräver `to > from`, så dygnet hämtas som
+> `[datum 00:00, nästa dygn 00:00)`. Ett anrop med `from == to` ger HTTP 400.
+
+> **Kostnad:** schemat är en stor HTML-sida (~5 s kallt, cachas i 90 s), så
+> det läses bara när användaren väljer dygn - inte i en pollning.
+
+`GET /matchi/bookings?from=&to=` finns kvar som **diagnostik**: den läser
+MATCHis schema och listar de kommunbokningar som överlappar en bokad slot.
+Endpointen är strikt skrivläsande.
+
+### Konflikter
+
+När synkroniseringen ska boka en kommunbokning och MATCHi-tiden redan är
+tagen av någon annan returnerar `matchi.Book` en `*matchi.ErrSlotTaken` med
+de bokade slotterna. Bokningen sparas då i `bookings` med:
+
+| Fält | Innehåll |
+| ---- | -------- |
+| `status` | `conflict` |
+| `start_time` / `end_time` | kommunens önskade tid |
+| `last_error` | vem som ligger i vägen, t.ex. `tiden är bokad i MATCHi på 1. Idrottshall: 18:00-19:00 Anna S. (bokning 4711)` |
+
+**Ingenting avbokas.** Kommunen har förtur, men en medlems bokning får bara
+avbokas efter att en anställd godkänt en lösning - och medlemmen kontaktas
+alltid manuellt.
+
+En olöst konflikt läses inte om mot MATCHi: så länge kommunens tid är
+oförändrad räknas den bara i `conflicts` i synkrapporten. Flyttar kommunen
+bokningen prövas den igen.
+
+#### Konfliktkön
+
+Varje konflikt sparas också i tabellen `conflicts` med medlemmens bokning,
+ett förslag och en status (`proposed`, `executed`, `notified`, `rejected`,
+`resolved`, `failed`).
+
+| Endpoint                        | Beskrivning                                      |
+| ------------------------------- | ------------------------------------------------ |
+| `GET /conflicts?status=proposed`| kön av konflikter som väntar på beslut            |
+| `POST /conflicts/{id}/approve`  | avboka medlemmen, boka kommunen, boka om medlemmen|
+| `POST /conflicts/{id}/reject`   | avvisa - ingenting ändras i MATCHi                |
+| `POST /conflicts/{id}/notified` | kvittera att medlemmen är kontaktad               |
+
+Förslaget räknas fram ur dygnsschemat som redan lästes (det följer med i
+`ErrSlotTaken`), så ingen extra MATCHi-läsning behövs. Reglerna:
+
+1. **Förkorta** på samma bana, om den del som blir kvar är minst 60 min.
+2. **Flytta till annan mappad bana** samma tid.
+3. **Flytta till annan tid** på samma bana samma dag.
+4. Annars `none` - personalen får meddela att tiden inte kan användas.
+
+Ingen lösning får ge kortare speltid än 60 minuter.
+
+Vid godkännande (`ApproveConflict`):
+
+1. schemat läses om och medlemmens bokning avbokas med `FULL_REFUND`
+2. kommunens tid bokas
+3. medlemmen bokas om enligt förslaget (kräver `member_customer_id`, som
+   läses ur MATCHis bokningsformulär när konflikten skapas)
+
+Misslyckas kommunens bokning försöker servern lägga tillbaka medlemmens tid
+och markerar konflikten `failed`. Misslyckas bara ombokningen av medlemmen
+behålls kommunens bokning (den har förtur) och felet sparas på konflikten.
+
+> **Dev:** `SYNC_DRY_RUN=true` gör att godkännande svarar `409` - ingenting
+> skrivs i det skarpa MATCHi-kontot.
+
+#### Mejlnotis
+
+Nya konflikter mejlas till `info@baldershallen.se` via Stalwart i cluster1
+(implicit TLS på port 465 - port 587 svarar inte i klustret). Avsändaren är
+Stalwart-kontot `simon@simonbrundin.com` med `Reply-To: info@baldershallen.se`.
+Certifikatet är självsignerat, därav `MAIL_INSECURE_TLS=true`. Mejlet skickas
+en gång per ny konflikt; misslyckas det står `notified_at` tomt och nästa
+synk skickar om.
 
 ### Bokning av en enskild kommunbokning i MATCHi
 
@@ -703,7 +816,7 @@ vid synkroniseringen.
 
 På `/bookings` visas en knapp "Boka i MATCHi" på de bokningar som inte är
 bokade i MATCHi, har en koppling i `court_mappings` och ligger i framtiden.
-Efter bokningen laddas jämförelsen om, så raden blir grön direkt.
+Efter bokningen laddas dygnet om, så raden blir grön direkt.
 
 > **Cache:** schemat från MATCHi cachas i 90 sekunder. Efter en bokning
 > töms cachen (`occupancy.Service.Invalidate`), annars skulle den nya
@@ -715,7 +828,24 @@ Efter bokningen laddas jämförelsen om, så raden blir grön direkt.
 
 ### Synkronisering
 
-`cmd/sync` körs av cronjobbet `matchi-sync` (dagligen 03:00, Europe/Stockholm).
+`cmd/sync` körs av två cronjobbs (Europe/Stockholm):
+
+| CronJob | Schema | Vad den gör |
+| ------- | ------ | ----------- |
+| `matchi-sync` | `*/15 * * * *` | **Ändringsloopen.** Hämtar kommunens bokningar, diffar mot `bookings` och rör bara bokningar som är nya, ändrade eller väntar på retry - MATCHi läses bara för dem. |
+| `matchi-verify` | `0 3 * * *` | **Daglig avstämning** över **sex månader** (`SYNC_DAYS=183`). `SYNC_VERIFY_ALL=true` läser om MATCHi även för oförändrade bokningar, så drift (t.ex. en bokning som tagits bort direkt i MATCHi) upptäcks och lagas. |
+
+Uppdelningen är det som gör 15-minutersloopen billig: i normalfallet blir det
+noll MATCHi-läsningar, bara ett anrop till kommunens API och en SQL-diff.
+
+Långa perioder hämtas i fönster om högst 31 dygn, eftersom kommunens API
+avvisar längre perioder, och varje dygnsschema läses **en gång per körning**
+(`Syncer.schedule` cachar per datum i stället för per bokning).
+
+> **Databas:** `cmd/sync` använder `DATABASE_URL_UNPOOLED` när den finns.
+> Neon:s poolade endpoint (PgBouncer) gav sporadiska
+> `unnamed prepared statement does not exist` vid en sexmånaderskörning med
+> tusentals uppslag; den direkta anslutningen gick igenom rent.
 
 Dev delar MATCHi-konto med prod, så dev-overlayn sätter `SYNC_DRY_RUN=true`
 både på cronjobbet och på `go-api` (för manuella `POST /sync`). En dry run
@@ -1031,6 +1161,19 @@ Att **publicera** menyn (bygga om den statiska sajten) görs av
 GitHub Actions. Körningen sker automatiskt varje morgon kl. 06:00
 (svensk tid) och kan även startas manuellt från Actions-fliken.
 
+## Namespace
+
+Alla miljöer kör i namespace **`stk`** (dev-overlayn, prod-overlayn och PR-
+överlägg sätter det). Base-overlayn har ingen egen namespace-rad - den ärvs
+från overlayn, och `environments/base/namespace.yaml` skapar `stk`.
+
+> **Historik:** repot skapades från en mall och hette `repo-template` i
+> modulnamn, namespace, image-namn och databasresurser. 2026-12-14 döptes
+> allt till `stk`: Go-modulen är `github.com/simonbrundin/stk`, dev och prod
+> kör namespace `stk`, images heter `stk-*` och databasresurserna `stk-db*`.
+> Undantaget är Flux-kustomizationen `repo-template-previews` i
+> infrastruktur-repot, som ägs av det repot.
+
 ## CI/CD och GitOps
 
 | Workflow                            | Trigger            | Vad den gör                                                                 |
@@ -1064,9 +1207,9 @@ repot. Loggen i `~/log/lunch-deploy.log` visar resultatet av varje körning
 
 | Komponent | Image i GHCR                                     | Image i `environments/base` |
 | --------- | ------------------------------------------------ | --------------------------- |
-| SPA       | `ghcr.io/simonbrundin/repo-template-nuxt-app`    | `nuxt-app:latest`          |
-| Go API    | `ghcr.io/simonbrundin/repo-template-go-api`      | `go-api:latest`            |
-| Rust API  | `ghcr.io/simonbrundin/repo-template-rust-api`    | `rust-api:latest`          |
+| SPA       | `ghcr.io/simonbrundin/stk-nuxt-app`    | `nuxt-app:latest`          |
+| Go API    | `ghcr.io/simonbrundin/stk-go-api`      | `go-api:latest`            |
+| Rust API  | `ghcr.io/simonbrundin/stk-rust-api`    | `rust-api:latest`          |
 
 ### Regler
 
@@ -1130,26 +1273,26 @@ Atlas Operator reconcilerar databasen mot det definierade schemat.
 
 CNPG skapar automatiskt:
 
-- Secret: `repo-template-db-app-user` (app-användare)
-- Secret: `repo-template-db-superuser` (superuser)
-- Service: `repo-template-db-rw` (read-write)
+- Secret: `stk-db-app-user` (app-användare)
+- Secret: `stk-db-superuser` (superuser)
+- Service: `stk-db-rw` (read-write)
 
 ### Connection String
 
 ```
-postgres://app:<password>@repo-template-db-rw.default.svc.cluster.local:5432/app
+postgres://app:<password>@stk-db-rw.default.svc.cluster.local:5432/app
 ```
 
 ### Dev-miljön: Neon i stället för CNPG
 
 I `environments/dev` finns **ingen Postgres i klustret** - dev pratar mot
-Neon (Lakebase Postgres). CNPG-klustret `repo-template-db` är borttaget ur
+Neon (Lakebase Postgres). CNPG-klustret `stk-db` är borttaget ur
 dev-overlayn.
 
 | Resurs                | Vad det är                                             |
 | --------------------- | ------------------------------------------------------ |
 | `environments/dev/db/neon.env` | Anslutningssträngar (gitignoras)                |
-| Secret `repo-template-db-neon` | Genereras av kustomize ur `neon.env`           |
+| Secret `stk-db-neon` | Genereras av kustomize ur `neon.env`           |
 | `environments/dev/db/sync-neon-env.sh` | Genererar pgAdmin-värden ur `neon.env` |
 | Job `db-seeds`        | Kör `seeds.sql` mot Neon (bara dev)                    |
 
@@ -1169,7 +1312,7 @@ dev-miljön (prod kör CNPG i klustret), så branchnamnet säger inget om
 produktionsdata.
 
 Atlas applicerar bara `schema.sql`. `seeds.sql` ligger i ConfigMap:en
-`repo-template-db-schema` och körs av Jobben `db-seeds`
+`stk-db-schema` och körs av Jobben `db-seeds`
 (`environments/dev/db/seeds-job.yaml`), som väntar tills Atlas skapat
 tabellerna. Seeds är idempotenta. Prod-overlayn tar bort `seeds.sql` ur
 ConfigMap:en och har ingen Job.

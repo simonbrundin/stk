@@ -1,4 +1,4 @@
-module github.com/simon/repo-template
+module github.com/simonbrundin/stk
 
 go 1.27.0
 

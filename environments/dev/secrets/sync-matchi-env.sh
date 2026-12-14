@@ -48,13 +48,23 @@ sops --decrypt --extract '["stringData"]["MATCHI_USERNAME"]' "${encrypted}" \
 	| tr -d '\n' > /tmp/matchi-username.$$
 sops --decrypt --extract '["stringData"]["MATCHI_PASSWORD"]' "${encrypted}" \
 	| tr -d '\n' > /tmp/matchi-password.$$
+sops --decrypt --extract '["stringData"]["MATCHI_TOTP_SECRET"]' "${encrypted}" \
+	| tr -d '\n' > /tmp/matchi-totp.$$
+sops --decrypt --extract '["stringData"]["MAIL_USERNAME"]' "${encrypted}" \
+	| tr -d '\n' > /tmp/matchi-mailuser.$$
+sops --decrypt --extract '["stringData"]["MAIL_PASSWORD"]' "${encrypted}" \
+	| tr -d '\n' > /tmp/matchi-mailpass.$$
 
 cat > "${target}" <<EOF
 # Genererad av $(basename "$0") - gitignoras, innehåller klartext.
 MATCHI_USERNAME=$(cat /tmp/matchi-username.$$)
 MATCHI_PASSWORD=$(cat /tmp/matchi-password.$$)
+MATCHI_TOTP_SECRET=$(cat /tmp/matchi-totp.$$)
+MAIL_USERNAME=$(cat /tmp/matchi-mailuser.$$)
+MAIL_PASSWORD=$(cat /tmp/matchi-mailpass.$$)
 EOF
 
-rm -f /tmp/matchi-username.$$ /tmp/matchi-password.$$
+rm -f /tmp/matchi-username.$$ /tmp/matchi-password.$$ /tmp/matchi-totp.$$ \
+	/tmp/matchi-mailuser.$$ /tmp/matchi-mailpass.$$
 
 echo "Skrev ${target}"

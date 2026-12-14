@@ -7,11 +7,37 @@ import (
 	"strings"
 )
 
+// MATCHis val för refundOption i avbokningsformuläret.
+const (
+	// RefundFull ger medlemmen hela beloppet tillbaka.
+	RefundFull = "FULL_REFUND"
+
+	// RefundCustomerPaysFee ger hela beloppet tillbaka, men kunden betalar
+	// serviceavgiften.
+	RefundCustomerPaysFee = "CUSTOMER_PAYS_FEE"
+
+	// RefundNone avbokar utan återbetalning.
+	RefundNone = "NO_REFUND"
+)
+
+// refundOption översätter en begäran till MATCHis värde.
+func refundOption(refund bool) string {
+	if refund {
+		return RefundFull
+	}
+
+	return RefundNone
+}
+
 // Cancel avbokar en eller flera bokningar i MATCHi.
 //
-// slotIDs är slot-id:n för de bokningar som ska avbokas. MATCHi avbokar
-// bokningen utan återbetalning och utan att skicka notis till kunden.
-func (c *Client) Cancel(ctx context.Context, slotIDs []string) error {
+// slotIDs är slot-id:n för de bokningar som ska avbokas. refund avgör om
+// medlemmen får tillbaka betalningen - MATCHi erbjuder FULL_REFUND,
+// CUSTOMER_PAYS_FEE och NO_REFUND, och här används full återbetalning när
+// refund är satt.
+//
+// Ingen notis skickas till kunden - medlemmen kontaktas manuellt.
+func (c *Client) Cancel(ctx context.Context, slotIDs []string, refund bool) error {
 	if len(slotIDs) == 0 {
 		return nil
 	}
@@ -44,7 +70,7 @@ func (c *Client) Cancel(ctx context.Context, slotIDs []string) error {
 
 	fields.Set("cancelSlotsData", strings.Join(slotIDs, ","))
 	fields.Set("returnUrl", returnURL)
-	fields.Set("refundOption", "NO_REFUND")
+	fields.Set("refundOption", refundOption(refund))
 	fields.Set("sendNotification", "false")
 
 	// Steg 2: Skicka avbokningen.

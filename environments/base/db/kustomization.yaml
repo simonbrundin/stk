@@ -12,7 +12,7 @@ generatorOptions:
 
 # ConfigMap with schema + seeds (seeds removed in prod overlay)
 configMapGenerator:
-  - name: repo-template-db-schema
+  - name: stk-db-schema
     files:
       - schema.sql=schema.sql
       - seeds.sql=seeds.sql

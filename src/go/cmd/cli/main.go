@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/simon/repo-template/internal/counter"
+	"github.com/simonbrundin/stk/internal/counter"
 )
 
 var (

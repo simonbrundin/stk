@@ -7,7 +7,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-namespace: repo-template
+namespace: stk
 
 # Hemligheterna för MATCHi dekrypteras lokalt från den SOPS-krypterade
 # filen i prod till secrets/matchi.env (gitignoras).
@@ -43,7 +43,7 @@ patches:
           name: DATABASE_URL
           valueFrom:
             secretKeyRef:
-              name: repo-template-db-neon
+              name: stk-db-neon
               key: DATABASE_URL
       # Samma dry run som cronjobbet, så att ett manuellt POST /sync i dev
       # inte skriver i det skarpa MATCHi-kontot.
@@ -63,7 +63,7 @@ patches:
           name: DATABASE_URL
           valueFrom:
             secretKeyRef:
-              name: repo-template-db-neon
+              name: stk-db-neon
               key: DATABASE_URL
   # Synkroniseringen är avstängd i dev tills organisationsfiltret är
   # bestämt - utan filter speglas ALLA bokningar för de mappade resurserna.
@@ -87,3 +87,81 @@ patches:
         value:
           name: SYNC_DRY_RUN
           value: "true"
+  # Dev-klustret är kind-dev, så Stalwart i cluster1 nås via dess
+  # LoadBalancer-adress i stället för ett ClusterIP-namn.
+  - target:
+      kind: Deployment
+      name: go-api
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: MAIL_SMTP_ADDR
+          value: "10.10.10.103:465"
+  - target:
+      kind: CronJob
+      name: matchi-sync
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: MAIL_SMTP_ADDR
+          value: "10.10.10.103:465"
+  # Avstämningen läser samma databas och samma MATCHi-konto.
+  - target:
+      kind: CronJob
+      name: matchi-verify
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: stk-db-neon
+              key: DATABASE_URL
+  - target:
+      kind: CronJob
+      name: matchi-verify
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: SYNC_DRY_RUN
+          value: "true"
+  - target:
+      kind: CronJob
+      name: matchi-verify
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: MAIL_SMTP_ADDR
+          value: "10.10.10.103:465"
+  # Synken föredrar den direkta Neon-anslutningen (DATABASE_URL_UNPOOLED):
+  # den poolade endpointen kan ge "unnamed prepared statement does not exist"
+  # vid långa avstämningar.
+  - target:
+      kind: CronJob
+      name: matchi-sync
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: DATABASE_URL_UNPOOLED
+          valueFrom:
+            secretKeyRef:
+              name: stk-db-neon
+              key: DATABASE_URL_UNPOOLED
+  - target:
+      kind: CronJob
+      name: matchi-verify
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: DATABASE_URL_UNPOOLED
+          valueFrom:
+            secretKeyRef:
+              name: stk-db-neon
+              key: DATABASE_URL_UNPOOLED

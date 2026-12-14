@@ -9,8 +9,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use repo_template_api::build_app;
-use repo_template_api::config::Config;
+use stk_api::build_app;
+use stk_api::config::Config;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 

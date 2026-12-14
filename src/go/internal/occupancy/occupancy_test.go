@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
-	"github.com/simon/repo-template/internal/matchi"
-	"github.com/simon/repo-template/internal/store"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/matchi"
+	"github.com/simonbrundin/stk/internal/store"
 )
 
 func stockholm(t *testing.T) *time.Location {

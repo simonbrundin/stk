@@ -14,6 +14,34 @@ import (
 // måste logga in igen.
 var ErrUnauthenticated = errors.New("matchi: sessionen har gått ut")
 
+// ErrSlotTaken betyder att en eller flera av tiderna i intervallet redan är
+// bokade i MATCHi.
+//
+// Slots innehåller de bokade slotterna, så att anroparen kan se vilken bokning
+// som ligger i vägen och vem som har den.
+type ErrSlotTaken struct {
+	// CourtName är banan eller salen som tiden är bokad på.
+	CourtName string
+
+	// Slots är de bokade slotterna som överlappar det begärda intervallet.
+	Slots []Slot
+
+	// Schedule är dygnsschemat som lästes innan bokningen försöktes.
+	// Det innehåller alla banor, så att anroparen kan föreslå en ledig tid
+	// utan att läsa om schemat.
+	Schedule *Schedule
+}
+
+// Error implementerar error.
+func (e *ErrSlotTaken) Error() string {
+	ranges := make([]string, 0, len(e.Slots))
+	for _, slot := range e.Slots {
+		ranges = append(ranges, fmt.Sprintf("%s-%s", slot.Start.Format("15:04"), slot.End.Format("15:04")))
+	}
+
+	return fmt.Sprintf("matchi: tiden är redan bokad på %s (%s)", e.CourtName, strings.Join(ranges, ", "))
+}
+
 // Book bokar en tid i MATCHi.
 //
 // Tiden avrundas till hela och halva timmar enligt NormalizeRange.
@@ -39,6 +67,11 @@ func (c *Client) Book(ctx context.Context, req BookRequest) (*BookingResult, err
 
 	slots, err := slotsInRange(schedule, req.CourtName, start, end)
 	if err != nil {
+		var taken *ErrSlotTaken
+		if errors.As(err, &taken) {
+			taken.Schedule = schedule
+		}
+
 		return nil, err
 	}
 
@@ -240,6 +273,7 @@ func (c *Client) Move(ctx context.Context, req MoveRequest) (*BookingResult, err
 // den kan överlappa det sökta intervallet utan att vara lika stor som det.
 func slotsInRange(schedule *Schedule, court string, start, end time.Time) ([]Slot, error) {
 	var slots []Slot
+	var taken []Slot
 
 	for _, slot := range schedule.Slots {
 		if !strings.EqualFold(slot.CourtName, court) {
@@ -249,12 +283,17 @@ func slotsInRange(schedule *Schedule, court string, start, end time.Time) ([]Slo
 			continue
 		}
 		if !slot.Free {
-			return nil, fmt.Errorf("matchi: tiden %s-%s på %s är redan bokad", slot.Start.Format("15:04"), slot.End.Format("15:04"), court)
+			taken = append(taken, slot)
+			continue
 		}
 		if !slot.Bookable {
 			return nil, fmt.Errorf("matchi: tiden %s-%s på %s är inte bokningsbar", slot.Start.Format("15:04"), slot.End.Format("15:04"), court)
 		}
 		slots = append(slots, slot)
+	}
+
+	if len(taken) > 0 {
+		return nil, &ErrSlotTaken{CourtName: court, Slots: taken}
 	}
 
 	if len(slots) == 0 {

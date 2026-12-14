@@ -1,7 +1,7 @@
 # Kör dev-seedningen (environments/base/db/seeds.sql) mot Neon.
 #
 # Atlas applicerar bara `schema.sql` - `seeds.sql` hamnar i ConfigMap:en
-# `repo-template-db-schema` men körs aldrig av AtlasSchema. Prod-overlayn tar
+# `stk-db-schema` men körs aldrig av AtlasSchema. Prod-overlayn tar
 # bort seeds-nyckeln ur ConfigMap:en, så den här Jobben finns bara i dev.
 #
 # Jobben väntar tills Atlas har skapat tabellerna och är idempotent: seeds.sql
@@ -12,7 +12,7 @@ metadata:
   name: db-seeds
   labels:
     app.kubernetes.io/name: db-seeds
-    app.kubernetes.io/part-of: repo-template
+    app.kubernetes.io/part-of: stk
 spec:
   backoffLimit: 6
   ttlSecondsAfterFinished: 86400
@@ -47,7 +47,7 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: repo-template-db-neon
+                  name: stk-db-neon
                   key: DATABASE_URL_UNPOOLED
             - name: HOME
               value: /tmp
@@ -72,7 +72,7 @@ spec:
       volumes:
         - name: seeds
           configMap:
-            name: repo-template-db-schema
+            name: stk-db-schema
             items:
               - key: seeds.sql
                 path: seeds.sql

@@ -1,34 +1,34 @@
 <script setup lang="ts">
+import { fetchAppointments } from '~/composables/useAppointments'
 import type { Appointment } from '~/composables/useAppointments'
+import { fetchConflicts } from '~/composables/useConflicts'
+import type { Conflict } from '~/composables/useConflicts'
+import { fetchCourtMappings } from '~/composables/useCourtMappings'
 import type { CourtMapping } from '~/composables/useCourtMappings'
-import type { MatchiBooking } from '~/composables/useMatchiBookings'
+import { fetchLocalBookings } from '~/composables/useLocalBookings'
+import type { LocalBooking } from '~/composables/useLocalBookings'
+import { linkMatchiBooking } from '~/composables/useMatchiLink'
+import { fetchMatchiSlots } from '~/composables/useMatchiSlots'
+import type { MatchiSlot } from '~/composables/useMatchiSlots'
 
-const today = new Date().toISOString().slice(0, 10)
-
-const from = ref(today)
-const to = ref(addDays(today, 6))
-
-const appointments = ref<Appointment[]>([])
-const loading = ref(false)
-const error = ref<string | null>(null)
-const loaded = ref(false)
-const search = ref('')
-
-/** Bokningar som även är bokade i MATCHi, grupperade per kommunapptid. */
-const matchiBookings = ref<Map<number, MatchiBooking[]>>(new Map())
-const matchiLoading = ref(false)
-const matchiError = ref<string | null>(null)
-
-/** Kopplingar mellan kommunresurser och MATCHi-banor. */
-const courtMappings = ref<CourtMapping[]>([])
-
-/** Bokningar som just bokas i MATCHi. */
-const bookingInProgress = ref<Set<number>>(new Set())
-
-/** Felmeddelanden per bokning. */
-const bookingErrors = ref<Map<number, string>>(new Map())
+/**
+ * Dagsvy för Baldershallen: ett dygn i taget, en rad per bana.
+ *
+ * Schemat läses från MATCHi (skrapning, några sekunder) och kommunens
+ * bokningar från Actor Smartbook. Bokningar som är speglade i MATCHi markeras
+ * som kommunbokningar, medlemsbokningar visas med det namn schemat anger och
+ * olösta konflikter markeras rött.
+ */
 
 const timeZone = 'Europe/Stockholm'
+
+const dateFormatter = new Intl.DateTimeFormat('sv-SE', {
+  timeZone,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
 
 const timeFormatter = new Intl.DateTimeFormat('sv-SE', {
   timeZone,
@@ -36,102 +36,407 @@ const timeFormatter = new Intl.DateTimeFormat('sv-SE', {
   minute: '2-digit',
 })
 
-const dateFormatter = new Intl.DateTimeFormat('sv-SE', {
-  timeZone,
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-})
+const dayFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** Dagens datum i Europe/Stockholm, som YYYY-MM-DD. */
+function todayInStockholm(): string {
+  const parts = dayFormatter.formatToParts(new Date())
+  const year = parts.find((part) => part.type === 'year')?.value ?? '1970'
+  const month = parts.find((part) => part.type === 'month')?.value ?? '01'
+  const day = parts.find((part) => part.type === 'day')?.value ?? '01'
+
+  return `${year}-${month}-${day}`
+}
+
+const route = useRoute()
+const router = useRouter()
+
+/** Datumet kan anges i adressen, så att ett dygn går att bokmärka. */
+function initialDate(): string {
+  const query = route.query.date
+  if (typeof query === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query)) {
+    return query
+  }
+
+  return todayInStockholm()
+}
+
+const date = ref(initialDate())
+
+const slots = ref<MatchiSlot[]>([])
+const appointments = ref<Appointment[]>([])
+const localBookings = ref<LocalBooking[]>([])
+const conflicts = ref<Conflict[]>([])
+const courtMappings = ref<CourtMapping[]>([])
+
+const loading = ref(false)
+const error = ref<string | null>(null)
+const loaded = ref(false)
+
+/** Blocket som visas i detaljvyn. */
+const selected = ref<Block | null>(null)
+
+/** Bokningar som just bokas i MATCHi. */
+const bookingInProgress = ref<Set<number>>(new Set())
+
+/** Felmeddelanden per kommunbokning. */
+const bookingErrors = ref<Map<number, string>>(new Map())
 
 function formatTime(value: string): string {
   return timeFormatter.format(new Date(value))
 }
 
 function formatDay(value: string): string {
-  return dateFormatter.format(new Date(value))
+  return dateFormatter.format(new Date(`${value}T12:00:00`))
 }
 
-/** Antal dagar i den valda perioden, inklusive båda dagarna. */
-const selectedDays = computed(() => periodLengthDays(from.value, to.value))
+function addDays(date: string, days: number): string {
+  const parsed = new Date(`${date}T12:00:00Z`)
+  parsed.setUTCDate(parsed.getUTCDate() + days)
 
-/** API:t tillåter högst 31 dagars perioder. */
-const maxPeriodDays = 31
+  return parsed.toISOString().slice(0, 10)
+}
 
-const periodError = computed(() => {
-  if (to.value < from.value) {
-    return 'Slutdatumet måste vara efter startdatumet.'
-  }
-  if (selectedDays.value > maxPeriodDays) {
-    return `Perioden får vara högst ${maxPeriodDays} dagar.`
-  }
-  return null
-})
+/** En sammanhängande tid i schemat. */
+interface Block {
+  start: number
+  end: number
+  court: string
+  kind: 'free' | 'kommun' | 'member' | 'conflict'
+  bookingId?: string
 
-/** Bokningar grupperade per dag, med dagar utan bokningar utelämnade. */
-const groupedAppointments = computed(() => {
-  const groups = new Map<string, Appointment[]>()
+  /** Kundens namn - det som visas i blocket. */
+  label: string
 
-  for (const appointment of filteredAppointments.value) {
-    const day = appointment.start.slice(0, 10)
-    const bucket = groups.get(day)
-    if (bucket) {
-      bucket.push(appointment)
-    } else {
-      groups.set(day, [appointment])
+  /** Övrig text från MATCHi, t.ex. aktivitet eller "Blockerad". */
+  comment?: string
+
+  /** Full titel från MATCHi. */
+  title?: string
+
+  /** Kommunbokningen, när blocket hör till en sådan. */
+  appointment?: Appointment
+}
+
+interface CourtRow {
+  court: string
+  blocks: Block[]
+}
+
+/** Kommunbokningar som är speglade i MATCHi, per boknings-id. */
+const syncedByBookingID = computed(() => {
+  const map = new Map<string, LocalBooking>()
+
+  for (const booking of localBookings.value) {
+    if (booking.status === 'synced' && booking.matchi_booking_id) {
+      map.set(booking.matchi_booking_id, booking)
     }
   }
 
-  return [...groups.entries()]
-    .map(([day, items]) => ({
-      day,
-      label: formatDay(`${day}T12:00:00`),
-      items: items.sort((a, b) => a.start.localeCompare(b.start)),
-    }))
-    .sort((a, b) => a.day.localeCompare(b.day))
+  return map
 })
 
-/** Bokningar som matchar sökningen. */
-const filteredAppointments = computed(() => {
-  const term = search.value.trim().toLowerCase()
-  if (term === '') {
-    return appointments.value
+/** Olösta konflikter, per medlemmens boknings-id i MATCHi. */
+const conflictByMemberBookingID = computed(() => {
+  const map = new Map<string, Conflict>()
+
+  for (const conflict of conflicts.value) {
+    if (conflict.member_booking_id) {
+      map.set(conflict.member_booking_id, conflict)
+    }
   }
 
-  return appointments.value.filter((appointment) =>
-    [appointment.location, appointment.description, appointment.subject]
-      .join(' ')
-      .toLowerCase()
-      .includes(term),
-  )
+  return map
 })
 
-const totalMinutes = computed(() =>
-  filteredAppointments.value.reduce((sum, appointment) => sum + appointment.duration_minutes, 0),
-)
+const appointmentsByID = computed(() => {
+  const map = new Map<number, Appointment>()
 
-/** Antal bokningar i urvalet som även är bokade i MATCHi. */
-const matchiBookedCount = computed(
-  () => filteredAppointments.value.filter((appointment) => matchiBookings.value.has(appointment.id)).length,
-)
+  for (const appointment of appointments.value) {
+    map.set(appointment.id, appointment)
+  }
 
-/** MATCHi-bokningarna som hör till en bokning i det kommunala systemet. */
-function matchiBookingsFor(appointment: Appointment): MatchiBooking[] {
-  return matchiBookings.value.get(appointment.id) ?? []
+  return map
+})
+
+/** Kommunbokningar i dygnet, grupperade per mappad MATCHi-bana. */
+const appointmentsByCourt = computed(() => {
+  const map = new Map<string, Appointment[]>()
+
+  for (const appointment of appointments.value) {
+    const court = courtFor(appointment)
+    if (court === undefined) {
+      continue
+    }
+
+    const existing = map.get(court.matchi_court_name)
+    if (existing) {
+      existing.push(appointment)
+    } else {
+      map.set(court.matchi_court_name, [appointment])
+    }
+  }
+
+  return map
+})
+
+/**
+ * Kommunbokningen som täcker ett block på en bana.
+ *
+ * MATCHi-bokningen kan vara skapad av synkroniseringen eller manuellt; i
+ * båda fallen räcker det att tiderna överlappar för att blocket ska räknas
+ * som en kommunbokning.
+ */
+function appointmentForBlock(court: string, start: number, end: number): Appointment | undefined {
+  const candidates = appointmentsByCourt.value.get(court) ?? []
+
+  return candidates.find((appointment) => {
+    const appointmentStart = new Date(appointment.start).getTime()
+    const appointmentEnd = new Date(appointment.end).getTime()
+
+    return appointmentStart < end && appointmentEnd > start
+  })
 }
 
-/** Om en bokning i det kommunala systemet även är bokad i MATCHi. */
-function isBookedInMatchi(appointment: Appointment): boolean {
-  return matchiBookings.value.has(appointment.id)
+/** Schemats tidsaxel, avrundad till hela timmar. */
+const axis = computed(() => {
+  if (slots.value.length === 0) {
+    const start = new Date(`${date.value}T07:00:00`).getTime()
+    return { start, end: start + 16 * 60 * 60 * 1000 }
+  }
+
+  let earliest = Number.POSITIVE_INFINITY
+  let latest = 0
+
+  for (const slot of slots.value) {
+    earliest = Math.min(earliest, new Date(slot.start).getTime())
+    latest = Math.max(latest, new Date(slot.end).getTime())
+  }
+
+  const hour = 60 * 60 * 1000
+  const start = Math.floor(earliest / hour) * hour
+  const end = Math.ceil(latest / hour) * hour
+
+  return { start, end: end > start ? end : start + hour }
+})
+
+/** Timmarkeringar överst i vyn. */
+const hourMarks = computed(() => {
+  const marks: { time: number; label: string }[] = []
+  const hour = 60 * 60 * 1000
+
+  for (let time = axis.value.start; time < axis.value.end; time += hour) {
+    marks.push({ time, label: timeFormatter.format(new Date(time)) })
+  }
+
+  return marks
+})
+
+/** Banorna i schemat, i namnordning. */
+const courtRows = computed<CourtRow[]>(() => {
+  const byCourt = new Map<string, MatchiSlot[]>()
+
+  for (const slot of slots.value) {
+    const existing = byCourt.get(slot.court_name)
+    if (existing) {
+      existing.push(slot)
+    } else {
+      byCourt.set(slot.court_name, [slot])
+    }
+  }
+
+  return [...byCourt.entries()]
+    .sort((a, b) => courtRank(a[0]) - courtRank(b[0]) || a[0].localeCompare(b[0], 'sv', { numeric: true }))
+    .map(([court, courtSlots]) => ({ court, blocks: buildBlocks(court, courtSlots) }))
+})
+
+/**
+ * Sorteringsvikt för en bana.
+ *
+ * Idrottshallarna läggs sist i listan - de används mest och blir lättast att
+ * hitta längst ner. Övriga banor sorteras i namnordning.
+ */
+function courtRank(court: string): number {
+  return /idrottshall/i.test(court) ? 1 : 0
 }
 
-/** Tidsintervallet i MATCHi som hör till en bokning. */
-function matchiRange(appointment: Appointment): string {
-  return matchiBookingsFor(appointment)
-    .map((booking) => `${formatTime(booking.matchi_start)}–${formatTime(booking.matchi_end)}`)
-    .join(', ')
+/** Hur en bokad tid ska beskrivas. */
+function describeBooking(
+  bookingID: string,
+  court: string,
+  start: number,
+  end: number,
+  title?: string,
+): Pick<Block, 'kind' | 'label' | 'comment' | 'title' | 'appointment'> {
+  // Konflikter först: medlemmens bokning ligger i vägen för kommunen.
+  if (conflictByMemberBookingID.value.has(bookingID)) {
+    return {
+      kind: 'conflict',
+      label: 'Konflikt – kommun vill boka',
+      comment: 'Medlemmens tid behövs för en kommunbokning',
+      title,
+    }
+  }
+
+  const synced = syncedByBookingID.value.get(bookingID)
+  if (synced) {
+    const appointment = appointmentsByID.value.get(synced.kommun_appointment_id)
+    const { customer, comment } = splitLabel(
+      appointment?.description || appointment?.location || 'Kommunbokning',
+    )
+
+    return { kind: 'kommun', label: customer, comment, title, appointment }
+  }
+
+  // Fallback: tiden täcks av en kommunbokning på banan. Det gör att schemat
+  // visar kommunens bokningar även innan synkroniseringen hunnit spara dem
+  // (t.ex. i dev, där sync går i dry run).
+  const appointment = appointmentForBlock(court, start, end)
+  if (appointment) {
+    const { customer, comment } = splitLabel(
+      appointment.description || appointment.location || 'Kommunbokning',
+    )
+
+    return { kind: 'kommun', label: customer, comment, title, appointment }
+  }
+
+  const member = splitMemberTitle(title, court)
+
+  return { kind: 'member', label: member.customer, comment: member.comment, title }
 }
 
-/** MATCHi-banan som en bokning i det kommunala systemet gäller. */
+/**
+ * Delar upp en etikett i kund och aktivitet.
+ *
+ * Kommunens beskrivningar ser ut som "Kristna Skolan Oasen - Skolidrott", där
+ * första delen är kunden och resten är aktiviteten.
+ */
+function splitLabel(value: string): { customer: string; comment: string } {
+  const cleaned = cleanLabel(value)
+  const [customer, ...rest] = cleaned.split(' - ')
+
+  return {
+    customer: (customer ?? '').trim() || cleaned || 'Bokning',
+    comment: rest.join(' - ').trim(),
+  }
+}
+
+/** Tar bort dubbelblanksteg och radbrytningar ur en etikett. */
+function cleanLabel(value: string): string {
+  return value.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Delar upp MATCHis schematitel i kund och kommentar.
+ *
+ * Titeln ser ut som "Anna S. 1. Badminton 08:30 - 09:00 - Blockerad". Tiden
+ * och banans namn plockas bort, så att etiketten bara blir kundens namn - och
+ * så att två halvtimmar av samma bokning får samma etikett och kan slås ihop.
+ */
+function splitMemberTitle(title: string | undefined, court: string): { customer: string; comment: string } {
+  if (!title) {
+    return { customer: 'Bokad', comment: '' }
+  }
+
+  let rest = cleanLabel(title.replace(/\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}/, ''))
+
+  if (court) {
+    rest = cleanLabel(rest.replace(court, ''))
+  }
+
+  const [customer, ...commentParts] = rest.split(' - ')
+
+  return {
+    customer: (customer ?? '').trim() || 'Bokad',
+    comment: commentParts.join(' - ').trim(),
+  }
+}
+
+/** Slår ihop slotter till sammanhängande block per bana. */
+function buildBlocks(court: string, courtSlots: MatchiSlot[]): Block[] {
+  const sorted = [...courtSlots].sort(
+    (a, b) => new Date(a.start).getTime() - new Date(b.start).getTime(),
+  )
+
+  const blocks: Block[] = []
+
+  for (const slot of sorted) {
+    const start = new Date(slot.start).getTime()
+    const end = new Date(slot.end).getTime()
+    const last = blocks[blocks.length - 1]
+
+    if (slot.free) {
+      if (last && last.kind === 'free' && last.end === start) {
+        last.end = end
+        continue
+      }
+
+      blocks.push({ start, end, court, kind: 'free', label: 'Ledig' })
+      continue
+    }
+
+    const bookingID = slot.booking_id || slot.slot_id
+    const description = describeBooking(bookingID, court, start, end, slot.title)
+
+    // MATCHi kan ge varje halvtimme ett eget boknings-id. Block som hör till
+    // samma bokning (samma typ och etikett) slås därför ihop när de ligger
+    // intill varandra.
+    if (
+      last &&
+      last.kind === description.kind &&
+      last.label === description.label &&
+      last.comment === description.comment &&
+      last.end === start
+    ) {
+      last.end = end
+      continue
+    }
+
+    blocks.push({ start, end, court, bookingId: bookingID, ...description })
+  }
+
+  return blocks
+}
+
+/** Blockets position i procent av tidsaxeln. */
+function blockStyle(block: Block): Record<string, string> {
+  const total = axis.value.end - axis.value.start
+  const left = ((block.start - axis.value.start) / total) * 100
+  const width = ((block.end - block.start) / total) * 100
+
+  return {
+    left: `${left}%`,
+    width: `${Math.max(width, 0.2)}%`,
+  }
+}
+
+/** Öppnar detaljvyn för ett block. */
+function selectBlock(block: Block): void {
+  if (block.kind !== 'free') {
+    selected.value = block
+  }
+}
+
+/** Beskrivning av blockets typ. */
+function kindLabel(kind: Block['kind']): string {
+  switch (kind) {
+    case 'kommun':
+      return 'Kommunbokning'
+    case 'conflict':
+      return 'Konflikt – medlemmens tid behövs för kommunen'
+    case 'member':
+      return 'Medlemsbokning'
+    default:
+      return 'Ledig'
+  }
+}
+
+/** Blockets tid som text. */
+function blockTime(block: Block): string {
+  return `${formatTime(new Date(block.start).toISOString())}–${formatTime(new Date(block.end).toISOString())}`
+}
+
+/** MATCHi-banan som en kommunbokning hör till. */
 function courtFor(appointment: Appointment): CourtMapping | undefined {
   const location = appointment.location.trim().toLowerCase()
 
@@ -147,9 +452,45 @@ function courtFor(appointment: Appointment): CourtMapping | undefined {
   return courtMappings.value.find((mapping) => resourceIds.includes(mapping.kommun_resource_id))
 }
 
-/** Om det går att boka tiden i MATCHi. */
+/** Kommunbokningar i dygnet som ännu inte är speglade i MATCHi. */
+const unbokedAppointments = computed(() =>
+  appointments.value
+    .filter((appointment) => !isBookedInSchedule(appointment))
+    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime()),
+)
+
+/**
+ * Om kommunbokningen täcks av en bokad tid i schemat.
+ *
+ * Schemat är sanningen för vad som är bokat i MATCHi, oavsett om bokningen
+ * skapades av synkroniseringen eller för hand.
+ */
+function isBookedInSchedule(appointment: Appointment): boolean {
+  const court = courtFor(appointment)
+  if (court === undefined) {
+    return false
+  }
+
+  const start = new Date(appointment.start).getTime()
+  const end = new Date(appointment.end).getTime()
+
+  return slots.value.some(
+    (slot) =>
+      slot.court_name === court.matchi_court_name &&
+      !slot.free &&
+      new Date(slot.start).getTime() < end &&
+      new Date(slot.end).getTime() > start,
+  )
+}
+
+function hasConflict(appointment: Appointment): boolean {
+  return localBookings.value.some(
+    (booking) => booking.kommun_appointment_id === appointment.id && booking.status === 'conflict',
+  )
+}
+
 function canBookInMatchi(appointment: Appointment): boolean {
-  if (isBookedInMatchi(appointment)) {
+  if (isBookedInSchedule(appointment) || hasConflict(appointment)) {
     return false
   }
 
@@ -160,20 +501,15 @@ function canBookInMatchi(appointment: Appointment): boolean {
   return new Date(appointment.start).getTime() > Date.now()
 }
 
-/** Boken pågår just nu. */
 function isBooking(appointment: Appointment): boolean {
   return bookingInProgress.value.has(appointment.id)
 }
 
-/** Felmeddelandet för en bokning, om det finns något. */
 function bookingError(appointment: Appointment): string | undefined {
   return bookingErrors.value.get(appointment.id)
 }
 
-/**
- * Bokar tiden i MATCHi och kopplar den till bokningen i det kommunala
- * systemet.
- */
+/** Bokar en kommunbokning i MATCHi och laddar om dygnet. */
 async function bookInMatchi(appointment: Appointment): Promise<void> {
   const court = courtFor(appointment)
   if (court === undefined) {
@@ -181,9 +517,9 @@ async function bookInMatchi(appointment: Appointment): Promise<void> {
   }
 
   bookingInProgress.value = new Set(bookingInProgress.value).add(appointment.id)
-  const errors = new Map(bookingErrors.value)
-  errors.delete(appointment.id)
-  bookingErrors.value = errors
+  const cleared = new Map(bookingErrors.value)
+  cleared.delete(appointment.id)
+  bookingErrors.value = cleared
 
   try {
     await linkMatchiBooking({
@@ -193,7 +529,7 @@ async function bookInMatchi(appointment: Appointment): Promise<void> {
       matchi_court_id: court.matchi_court_id,
     })
 
-    await loadMatchi()
+    await load()
   } catch (cause: unknown) {
     const message =
       cause && typeof cause === 'object' && 'data' in cause
@@ -201,10 +537,7 @@ async function bookInMatchi(appointment: Appointment): Promise<void> {
         : ''
 
     const updated = new Map(bookingErrors.value)
-    updated.set(
-      appointment.id,
-      message !== '' ? message : 'Kunde inte boka tiden i MATCHi.',
-    )
+    updated.set(appointment.id, message !== '' ? message : 'Kunde inte boka tiden i MATCHi.')
     bookingErrors.value = updated
   } finally {
     const pending = new Set(bookingInProgress.value)
@@ -213,37 +546,54 @@ async function bookInMatchi(appointment: Appointment): Promise<void> {
   }
 }
 
-function selectPreset(days: number): void {
-  from.value = today
-  to.value = addDays(today, days - 1)
-}
-
 async function load(): Promise<void> {
-  if (periodError.value !== null) {
-    return
-  }
-
   loading.value = true
   error.value = null
 
   try {
-    const response = await fetchAppointments(from.value, to.value)
-    appointments.value = response.appointments
+    const [schedule, appointmentResponse] = await Promise.all([
+      fetchMatchiSlots(date.value),
+      // API:t kräver att perioden är längre än noll, så dygnet hämtas som
+      // [datum 00:00, nästa dygn 00:00).
+      fetchAppointments(date.value, addDays(date.value, 1)),
+    ])
+
+    slots.value = schedule.slots
+    appointments.value = appointmentResponse.appointments
     loaded.value = true
   } catch (cause: unknown) {
     error.value =
-      cause instanceof Error
-        ? cause.message
-        : 'Kunde inte hämta bokningarna från det kommunala systemet.'
+      cause && typeof cause === 'object' && 'data' in cause
+        ? ((cause as { data?: { error?: string } }).data?.error ?? '')
+        : cause instanceof Error
+          ? cause.message
+          : 'Kunde inte hämta schemat.'
+
+    slots.value = []
     appointments.value = []
   } finally {
     loading.value = false
   }
 
-  await Promise.all([loadMatchi(), loadCourtMappings()])
+  await Promise.all([loadLocalBookings(), loadConflicts(), loadCourtMappings()])
 }
 
-/** Hämtar kopplingen mellan kommunresurser och MATCHi-banor. */
+async function loadLocalBookings(): Promise<void> {
+  try {
+    localBookings.value = await fetchLocalBookings(date.value, date.value)
+  } catch {
+    localBookings.value = []
+  }
+}
+
+async function loadConflicts(): Promise<void> {
+  try {
+    conflicts.value = await fetchConflicts()
+  } catch {
+    conflicts.value = []
+  }
+}
+
 async function loadCourtMappings(): Promise<void> {
   try {
     courtMappings.value = await fetchCourtMappings()
@@ -252,59 +602,37 @@ async function loadCourtMappings(): Promise<void> {
   }
 }
 
-/**
- * Hämtar de bokningar som även är bokade i MATCHi.
- *
- * Anropet är skrivläsende - ingenting bokas i MATCHi. Ett fel här ska inte
- * stoppa listan från det kommunala systemet, så felet visas bara som en
- * notis.
- */
-async function loadMatchi(): Promise<void> {
-  matchiLoading.value = true
-  matchiError.value = null
+function step(days: number): void {
+  date.value = addDays(date.value, days)
+  syncQuery()
+  void load()
+}
 
-  if (appointments.value.length === 0) {
-    matchiBookings.value = new Map()
-    matchiLoading.value = false
-    return
-  }
+/** Speglar valt datum i adressen. */
+function syncQuery(): void {
+  void router.replace({ query: { ...route.query, date: date.value } })
+}
 
-  try {
-    const response = await fetchMatchiBookings(from.value, to.value)
-    const grouped = new Map<number, MatchiBooking[]>()
+function goToday(): void {
+  date.value = todayInStockholm()
+  syncQuery()
+  void load()
+}
 
-    for (const booking of response.booked) {
-      const existing = grouped.get(booking.appointment_id)
-      if (existing) {
-        existing.push(booking)
-      } else {
-        grouped.set(booking.appointment_id, [booking])
-      }
-    }
-
-    matchiBookings.value = grouped
-
-    if (response.errors && response.errors.length > 0) {
-      matchiError.value = `Vissa dagar kunde inte läsas från MATCHi: ${response.errors.join('; ')}`
-    }
-  } catch (cause: unknown) {
-    const message =
-      cause && typeof cause === 'object' && 'data' in cause
-        ? ((cause as { data?: { error?: string } }).data?.error ?? '')
-        : ''
-
-    matchiBookings.value = new Map()
-    matchiError.value =
-      message !== ''
-        ? `Kunde inte jämföra med MATCHi: ${message}`
-        : 'Kunde inte jämföra med MATCHi.'
-  } finally {
-    matchiLoading.value = false
+function closeOnEscape(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    selected.value = null
   }
 }
 
 onMounted(() => {
+  syncQuery()
   void load()
+  window.addEventListener('keydown', closeOnEscape)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', closeOnEscape)
 })
 </script>
 
@@ -313,134 +641,175 @@ onMounted(() => {
     <header class="page__header">
       <h1>Bokningar</h1>
       <p class="page__lead">
-        Välj en period och hämta alla bokningar från kommunens bokningssystem.
-      </p>
-      <p class="page__hint">
-        Tider som också är bokade i MATCHi (Baldershallen) markeras grönt.
+        Ett dygn i taget, en rad per bana. Schemat läses från MATCHi och
+        kommunens bokningar från Actor Smartbook.
       </p>
     </header>
 
     <section class="panel">
-      <form class="filters" @submit.prevent="load">
-        <div class="filters__dates">
-          <label class="field">
-            <span class="field__label">Från</span>
-            <input v-model="from" type="date" class="field__input" />
-          </label>
-
-          <label class="field">
-            <span class="field__label">Till</span>
-            <input v-model="to" type="date" class="field__input" />
-          </label>
-        </div>
-
-        <div class="presets">
-          <button type="button" class="chip" @click="selectPreset(1)">Idag</button>
-          <button type="button" class="chip" @click="selectPreset(7)">7 dagar</button>
-          <button type="button" class="chip" @click="selectPreset(14)">14 dagar</button>
-          <button type="button" class="chip" @click="selectPreset(31)">31 dagar</button>
-        </div>
-
-        <div class="filters__actions">
-          <span class="filters__hint">{{ selectedDays }} dag{{ selectedDays === 1 ? '' : 'ar' }}</span>
-          <button type="submit" class="button" :disabled="loading || periodError !== null">
-            {{ loading ? 'Hämtar…' : 'Hämta bokningar' }}
-          </button>
-        </div>
-      </form>
-
-      <p v-if="periodError" class="notice notice--error">{{ periodError }}</p>
-      <p v-else-if="error" class="notice notice--error">
-        {{ error }}
-        <button type="button" class="notice__retry" :disabled="loading" @click="load">
-          Försök igen
+      <div class="toolbar">
+        <button type="button" class="button" :disabled="loading" aria-label="Föregående dygn" @click="step(-1)">
+          ‹
         </button>
-      </p>
-      <p v-else-if="matchiError" class="notice notice--warning">{{ matchiError }}</p>
-      <p v-else-if="matchiLoading" class="notice">Jämför bokningarna med MATCHi…</p>
+
+        <label class="field">
+          <span class="field__label">Dygn</span>
+          <input
+            v-model="date"
+            type="date"
+            class="field__input"
+            :disabled="loading"
+            @change="syncQuery(); load()"
+          />
+        </label>
+
+        <button type="button" class="button" :disabled="loading" aria-label="Nästa dygn" @click="step(1)">
+          ›
+        </button>
+
+        <button type="button" class="button" :disabled="loading" @click="goToday">Idag</button>
+
+        <span class="toolbar__day">{{ formatDay(date) }}</span>
+
+        <button type="button" class="button" :disabled="loading" @click="load">
+          {{ loading ? 'Läser MATCHi…' : 'Uppdatera' }}
+        </button>
+      </div>
+
+      <p v-if="error" class="notice notice--error">{{ error }}</p>
+      <p v-else-if="loading" class="notice">Läser schemat för dygnet från MATCHi – det tar några sekunder.</p>
+
+      <ul class="legend">
+        <li><span class="swatch swatch--kommun"></span> Kommunbokning</li>
+        <li><span class="swatch swatch--member"></span> Medlemsbokning</li>
+        <li><span class="swatch swatch--conflict"></span> Konflikt</li>
+        <li><span class="swatch swatch--free"></span> Ledig</li>
+      </ul>
     </section>
 
-    <section v-if="loaded || appointments.length > 0" class="panel">
-      <div class="summary">
-        <div class="summary__item">
-          <span class="summary__value">{{ filteredAppointments.length }}</span>
-          <span class="summary__label">bokningar</span>
-        </div>
-        <div class="summary__item">
-          <span class="summary__value">{{ Math.round(totalMinutes / 60) }}</span>
-          <span class="summary__label">bokade timmar</span>
-        </div>
-        <div class="summary__item">
-          <span class="summary__value">{{ matchiError === null ? matchiBookedCount : '–' }}</span>
-          <span class="summary__label">bokade i MATCHi</span>
-        </div>
-        <div class="summary__item summary__item--grow">
-          <input
-            v-model="search"
-            type="search"
-            class="field__input"
-            placeholder="Filtrera på plats eller organisation"
-          />
+    <section v-if="loaded && courtRows.length > 0" class="panel panel--grid">
+      <div class="ruler">
+        <div class="ruler__court"></div>
+        <div class="ruler__track">
+          <span
+            v-for="mark in hourMarks"
+            :key="mark.time"
+            class="ruler__mark"
+            :style="{ left: `${((mark.time - axis.start) / (axis.end - axis.start)) * 100}%` }"
+          >
+            {{ mark.label }}
+          </span>
         </div>
       </div>
 
-      <p v-if="filteredAppointments.length === 0" class="notice">
-        Inga bokningar matchade filtret.
+      <div v-for="row in courtRows" :key="row.court" class="row">
+        <div class="row__court" :title="row.court">{{ row.court }}</div>
+        <div class="row__track">
+          <div
+            v-for="(block, index) in row.blocks"
+            :key="index"
+            class="block"
+            :class="[`block--${block.kind}`, { 'block--clickable': block.kind !== 'free' }]"
+            :style="blockStyle(block)"
+            :title="`${block.label} · ${blockTime(block)}`"
+            :role="block.kind === 'free' ? undefined : 'button'"
+            :tabindex="block.kind === 'free' ? undefined : 0"
+            @click="selectBlock(block)"
+            @keydown.enter.prevent="selectBlock(block)"
+            @keydown.space.prevent="selectBlock(block)"
+          >
+            <span v-if="block.kind !== 'free'" class="block__label">{{ block.label }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="selected" class="modal" @click.self="selected = null">
+      <div class="modal__card" role="dialog" aria-modal="true" aria-label="Bokningsdetaljer">
+        <header class="modal__head">
+          <h2 class="modal__title">{{ selected.label }}</h2>
+          <button type="button" class="modal__close" aria-label="Stäng" @click="selected = null">×</button>
+        </header>
+
+        <dl class="modal__facts">
+          <dt>Bana</dt>
+          <dd>{{ selected.court }}</dd>
+
+          <dt>Tid</dt>
+          <dd>{{ blockTime(selected) }}</dd>
+
+          <dt>Typ</dt>
+          <dd>{{ kindLabel(selected.kind) }}</dd>
+
+          <template v-if="selected.comment">
+            <dt>Kommentar</dt>
+            <dd>{{ selected.comment }}</dd>
+          </template>
+
+          <template v-if="selected.bookingId">
+            <dt>MATCHi-bokning</dt>
+            <dd>{{ selected.bookingId }}</dd>
+          </template>
+
+          <template v-if="selected.title">
+            <dt>Titel i MATCHi</dt>
+            <dd>{{ selected.title }}</dd>
+          </template>
+
+          <template v-if="selected.appointment">
+            <dt>Kommunbokning</dt>
+            <dd>#{{ selected.appointment.id }}</dd>
+
+            <dt>Resurs</dt>
+            <dd>{{ selected.appointment.location }}</dd>
+
+            <dt>Beskrivning</dt>
+            <dd>{{ selected.appointment.description || '—' }}</dd>
+
+            <dt>Återkommande</dt>
+            <dd>{{ selected.appointment.recurring ? 'Ja' : 'Nej' }}</dd>
+          </template>
+        </dl>
+      </div>
+    </div>
+
+    <section v-if="loaded" class="panel">
+      <h2 class="section__title">Kommunbokningar utan MATCHi-bokning</h2>
+
+      <p v-if="unbokedAppointments.length === 0" class="notice">
+        Alla kommunbokningar i dygnet är speglade i MATCHi.
       </p>
 
-      <article v-for="group in groupedAppointments" :key="group.day" class="day">
-        <h2 class="day__title">{{ group.label }}</h2>
-        <ul class="day__list">
-          <li
-            v-for="appointment in group.items"
-            :key="appointment.id"
-            class="booking"
-            :class="{ 'booking--booked': isBookedInMatchi(appointment) }"
+      <ul v-else class="pending">
+        <li v-for="appointment in unbokedAppointments" :key="appointment.id" class="pending__item">
+          <span class="pending__time">{{ formatTime(appointment.start) }}–{{ formatTime(appointment.end) }}</span>
+          <span class="pending__place">{{ appointment.location }}</span>
+          <span class="pending__who">{{ appointment.description || '—' }}</span>
+
+          <span v-if="hasConflict(appointment)" class="badge badge--conflict">Konflikt i MATCHi</span>
+          <button
+            v-else-if="canBookInMatchi(appointment)"
+            type="button"
+            class="button button--matchi"
+            :disabled="isBooking(appointment)"
+            @click="bookInMatchi(appointment)"
           >
-            <span class="booking__time">
-              {{ formatTime(appointment.start) }}–{{ formatTime(appointment.end) }}
-            </span>
-            <span class="booking__place">{{ appointment.location }}</span>
-            <span class="booking__who">{{ appointment.description || '—' }}</span>
-            <span class="booking__meta">
-              <span
-                v-if="isBookedInMatchi(appointment)"
-                class="badge badge--matchi"
-                :title="`Bokad i MATCHi ${matchiRange(appointment)}`"
-              >
-                Bokad i MATCHi
-              </span>
-              <button
-                v-if="canBookInMatchi(appointment)"
-                type="button"
-                class="button button--matchi"
-                :disabled="isBooking(appointment)"
-                :title="`Bokar tiden på ${courtFor(appointment)?.matchi_court_name} i MATCHi och kopplar den till kommunens bokning`"
-                @click="bookInMatchi(appointment)"
-              >
-                {{ isBooking(appointment) ? 'Bokar…' : 'Boka i MATCHi' }}
-              </button>
-              <span
-                v-if="bookingError(appointment)"
-                class="booking__error"
-                :title="bookingError(appointment)"
-              >
-                {{ bookingError(appointment) }}
-              </span>
-              <span v-if="appointment.recurring" class="badge">Återkommande</span>
-              <span v-if="!appointment.visible" class="badge badge--muted">Dold</span>
-              <span v-if="appointment.css_class" class="badge badge--muted">{{ appointment.css_class }}</span>
-            </span>
-          </li>
-        </ul>
-      </article>
+            {{ isBooking(appointment) ? 'Bokar…' : 'Boka i MATCHi' }}
+          </button>
+          <span v-else class="badge badge--muted">Kan inte bokas automatiskt</span>
+
+          <span v-if="bookingError(appointment)" class="pending__error" :title="bookingError(appointment)">
+            {{ bookingError(appointment) }}
+          </span>
+        </li>
+      </ul>
     </section>
   </main>
 </template>
 
 <style scoped>
 .page {
-  max-width: 60rem;
+  max-width: 72rem;
   margin: 0 auto;
   padding: 2.5rem 1.25rem 4rem;
   color: var(--color-text, #1f2933);
@@ -453,14 +822,8 @@ onMounted(() => {
 }
 
 .page__lead {
-  margin: 0 0 0.25rem;
-  color: var(--color-muted, #64748b);
-}
-
-.page__hint {
   margin: 0 0 1.5rem;
   color: var(--color-muted, #64748b);
-  font-size: 0.875rem;
 }
 
 .panel {
@@ -471,28 +834,21 @@ onMounted(() => {
   margin-bottom: 1.25rem;
 }
 
-.filters {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.panel--grid {
+  overflow-x: auto;
 }
 
-.filters__dates {
+.toolbar {
   display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  gap: 1rem;
 }
 
-.filters__actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.filters__hint {
-  color: var(--color-muted, #64748b);
-  font-size: 0.875rem;
+.toolbar__day {
+  margin-left: auto;
+  font-weight: 600;
+  text-transform: capitalize;
 }
 
 .field {
@@ -514,59 +870,29 @@ onMounted(() => {
   background: var(--color-surface, #fff);
   color: inherit;
   font: inherit;
-  min-width: 10rem;
-}
-
-.field__input:focus-visible {
-  outline: 2px solid var(--color-accent, #2563eb);
-  outline-offset: 1px;
-}
-
-.presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.chip {
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--color-border, #cbd5e1);
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-  cursor: pointer;
-}
-
-.chip:hover {
-  border-color: var(--color-accent, #2563eb);
-  color: var(--color-accent, #2563eb);
 }
 
 .button {
-  padding: 0.55rem 1.1rem;
-  border: 0;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--color-border, #cbd5e1);
   border-radius: 0.5rem;
-  background: var(--color-accent, #2563eb);
-  color: #fff;
+  background: var(--color-surface, #fff);
+  color: inherit;
   font: inherit;
-  font-weight: 600;
   cursor: pointer;
 }
 
 .button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .notice {
-  margin: 1rem 0 0;
-  padding: 0.65rem 0.85rem;
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.75rem;
   border-radius: 0.5rem;
-  background: var(--color-muted-bg, #f1f5f9);
-  color: var(--color-muted, #475569);
-  font-size: 0.9rem;
+  background: #f8fafc;
+  color: #334155;
 }
 
 .notice--error {
@@ -574,169 +900,279 @@ onMounted(() => {
   color: #b91c1c;
 }
 
-.notice--warning {
-  background: #fffbeb;
-  color: #b45309;
-}
-
-.notice__retry {
-  margin-left: 0.75rem;
-  padding: 0.2rem 0.6rem;
-  border: 1px solid currentColor;
-  border-radius: 0.4rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.notice__retry:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.summary {
+.legend {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 1.5rem;
-  margin-bottom: 1.25rem;
-}
-
-.summary__item {
-  display: flex;
-  flex-direction: column;
-}
-
-.summary__item--grow {
-  flex: 1 1 14rem;
-}
-
-.summary__value {
-  font-size: 1.35rem;
-  font-weight: 700;
-}
-
-.summary__label {
+  gap: 1rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
   font-size: 0.8125rem;
   color: var(--color-muted, #64748b);
 }
 
-.day {
-  margin-top: 1.5rem;
-}
-
-.day__title {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-  text-transform: capitalize;
-}
-
-.day__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.legend li {
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.booking {
-  display: grid;
-  grid-template-columns: 9.5rem 1fr 1fr auto;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 0.6rem;
-  background: var(--color-surface, #fff);
-}
-
-.booking__time {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
-/* Tider som också är bokade i MATCHi. */
-.booking--booked {
-  border-color: #86efac;
-  background: #f0fdf4;
-}
-
-.booking__place {
-  font-weight: 500;
-}
-
-.booking__who {
-  color: var(--color-muted, #64748b);
-  font-size: 0.9rem;
-}
-
-.booking__meta {
-  display: flex;
-  flex-wrap: wrap;
   gap: 0.35rem;
-  justify-content: flex-end;
 }
 
-.badge {
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  background: #dbeafe;
-  color: #1d4ed8;
-  font-size: 0.75rem;
-  white-space: nowrap;
+.swatch {
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 0.2rem;
+  border: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.badge--muted {
-  background: #f1f5f9;
-  color: #64748b;
+.swatch--kommun {
+  background: #bbf7d0;
 }
 
-.badge--matchi {
-  background: #dcfce7;
-  color: #15803d;
+.swatch--member {
+  background: #e2e8f0;
 }
 
-.button--matchi {
+.swatch--conflict {
+  background: #fecaca;
+}
+
+.swatch--free {
   background: #fff;
-  border: 1px solid #15803d;
-  color: #15803d;
-  border-radius: 999px;
-  padding: 0.15rem 0.65rem;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
-.button--matchi:hover:not(:disabled) {
-  background: #dcfce7;
+.ruler {
+  display: flex;
+  min-width: 48rem;
+  margin-bottom: 0.35rem;
 }
 
-.button--matchi:disabled {
-  opacity: 0.6;
-  cursor: progress;
+.ruler__court {
+  width: 12rem;
+  flex: none;
 }
 
-.booking__error {
-  color: #b91c1c;
-  font-size: 0.75rem;
-  max-width: 22rem;
+.ruler__track {
+  position: relative;
+  flex: 1;
+  height: 1.1rem;
+  border-bottom: 1px solid var(--color-border, #e2e8f0);
+}
+
+.ruler__mark {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  color: var(--color-muted, #64748b);
+}
+
+.row {
+  display: flex;
+  align-items: stretch;
+  min-width: 48rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.row__court {
+  width: 12rem;
+  flex: none;
+  padding: 0.55rem 0.5rem 0.55rem 0;
+  font-weight: 600;
+  font-size: 0.85rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-@media (max-width: 40rem) {
-  .booking {
-    grid-template-columns: 1fr;
-    gap: 0.25rem;
-  }
+.row__track {
+  position: relative;
+  flex: 1;
+  height: 2.4rem;
+  background: repeating-linear-gradient(
+    to right,
+    #fff 0,
+    #fff calc(100% / 16 - 1px),
+    #f1f5f9 calc(100% / 16 - 1px),
+    #f1f5f9 calc(100% / 16)
+  );
+}
 
-  .booking__meta {
-    justify-content: flex-start;
-  }
+.block {
+  position: absolute;
+  top: 0.25rem;
+  bottom: 0.25rem;
+  border-radius: 0.3rem;
+  overflow: hidden;
+  font-size: 0.7rem;
+  line-height: 1.9rem;
+  white-space: nowrap;
+  padding: 0 0.3rem;
+  box-sizing: border-box;
+}
+
+.block__label {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  display: block;
+}
+
+.block--free {
+  background: transparent;
+}
+
+.block--clickable {
+  cursor: pointer;
+}
+
+.block--clickable:hover {
+  filter: brightness(0.96);
+}
+
+.block--clickable:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 1px;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  z-index: 50;
+}
+
+.modal__card {
+  background: var(--color-surface, #fff);
+  border-radius: 0.75rem;
+  padding: 1.25rem 1.5rem;
+  width: min(28rem, 100%);
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+}
+
+.modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.modal__title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.modal__close {
+  border: none;
+  background: transparent;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--color-muted, #64748b);
+}
+
+.modal__facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+.modal__facts dt {
+  font-weight: 600;
+  color: var(--color-muted, #64748b);
+}
+
+.modal__facts dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+.block--kommun {
+  background: #bbf7d0;
+  color: #14532d;
+  border: 1px solid #86efac;
+}
+
+.block--member {
+  background: #e2e8f0;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.block--conflict {
+  background: #fecaca;
+  color: #7f1d1d;
+  border: 1px solid #fca5a5;
+}
+
+.section__title {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.pending {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending__item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.9rem;
+}
+
+.pending__time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.pending__place {
+  font-weight: 500;
+}
+
+.pending__who {
+  color: var(--color-muted, #64748b);
+}
+
+.pending__error {
+  color: #b91c1c;
+  font-size: 0.75rem;
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.button--matchi {
+  border-color: #15803d;
+  color: #15803d;
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.75rem;
+}
+
+.badge {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.badge--conflict {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.badge--muted {
+  background: #f1f5f9;
+  color: #64748b;
 }
 </style>

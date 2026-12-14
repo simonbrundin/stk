@@ -126,6 +126,201 @@ const docTemplate = `{
                 }
             }
         },
+        "/conflicts": {
+            "get": {
+                "description": "Returnerar de bokningar där kommunen behöver en tid som redan är bokad i MATCHi. Standard är de som väntar på godkännande.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "conflicts"
+                ],
+                "summary": "Lista konflikter",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "proposed",
+                        "description": "Status att filtrera på, t.ex. proposed",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/store.Conflict"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/conflicts/{id}/approve": {
+            "post": {
+                "description": "Avbokar medlemmens bokning, bokar kommunens tid och bokar om medlemmen enligt förslaget. Medlemmen meddelas inte automatiskt.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "conflicts"
+                ],
+                "summary": "Godkänn ett konfliktförslag",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Konfliktens id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Vem som godkänner",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/sync.decisionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/store.Conflict"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/conflicts/{id}/notified": {
+            "post": {
+                "description": "Sparar att personalen har meddelat medlemmen om ändringen.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "conflicts"
+                ],
+                "summary": "Markera att medlemmen är kontaktad",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Konfliktens id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/store.Conflict"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/conflicts/{id}/reject": {
+            "post": {
+                "description": "Markerar konflikten som avvisad. Ingenting ändras i MATCHi.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "conflicts"
+                ],
+                "summary": "Avvisa ett konfliktförslag",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Konfliktens id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Vem som avvisar",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/sync.decisionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/store.Conflict"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/court-mappings": {
             "get": {
                 "description": "Returnerar alla kopplingar som används vid synkroniseringen.",
@@ -741,6 +936,10 @@ const docTemplate = `{
                 "slot_ids"
             ],
             "properties": {
+                "refund": {
+                    "description": "@Description\tGe medlemmen full återbetalning vid avbokningen\n@Example\t\ttrue",
+                    "type": "boolean"
+                },
                 "slot_ids": {
                     "description": "@Description\tMATCHis slot-id:n för de bokningar som ska avbokas\n@Example\t\t[\"4a66b2f0-3177-4c9c-a7a5-3a54e44a9737\"]",
                     "type": "array",
@@ -933,6 +1132,10 @@ const docTemplate = `{
                     "description": "@Description\tResursens id i det kommunala bokningssystemet\n@Example\t\t631",
                     "type": "integer"
                 },
+                "last_error": {
+                    "description": "@Description\tVarför bokningen inte kunde speglas i MATCHi\n@Example\t\ttiden är bokad i MATCHi på 1. Idrottshall: 18:00-19:00",
+                    "type": "string"
+                },
                 "matchi_booking_id": {
                     "description": "@Description\tMATCHis numeriska boknings-id\n@Example\t\t112291396",
                     "type": "string"
@@ -950,11 +1153,111 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "description": "@Description\tStatus för bokningen, t.ex. synced\n@Example\t\tsynced",
+                    "description": "@Description\tStatus för bokningen, t.ex. synced eller conflict\n@Example\t\tsynced",
                     "type": "string"
                 },
                 "updated_at": {
                     "description": "@Description\tTidpunkten när raden senast ändrades\n@Example\t\t2026-11-06T10:00:00Z",
+                    "type": "string"
+                }
+            }
+        },
+        "store.Conflict": {
+            "type": "object",
+            "properties": {
+                "approved_by": {
+                    "description": "@Description\tVem som godkände förslaget\n@Example\t\tanna",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "@Description\tTidpunkten när konflikten skapades",
+                    "type": "string"
+                },
+                "desired_end": {
+                    "description": "@Description\tKommunens önskade sluttid\n@Example\t\t2026-11-06T19:30:00+01:00",
+                    "type": "string"
+                },
+                "desired_start": {
+                    "description": "@Description\tKommunens önskade starttid\n@Example\t\t2026-11-06T18:00:00+01:00",
+                    "type": "string"
+                },
+                "executed_at": {
+                    "description": "@Description\tTidpunkten då avbokningen genomfördes",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "@Description\tKonfliktens id\n@Example\t\t12",
+                    "type": "integer"
+                },
+                "kommun_appointment_id": {
+                    "description": "@Description\tId i det kommunala bokningssystemet\n@Example\t\t351930",
+                    "type": "integer"
+                },
+                "kommun_resource_id": {
+                    "description": "@Description\tResursens id i det kommunala bokningssystemet\n@Example\t\t628",
+                    "type": "integer"
+                },
+                "last_error": {
+                    "description": "@Description\tFel som uppstod vid utförandet",
+                    "type": "string"
+                },
+                "matchi_court_id": {
+                    "description": "@Description\tMATCHis id för banan eller salen\n@Example\t\t11344",
+                    "type": "integer"
+                },
+                "matchi_court_name": {
+                    "description": "@Description\tMATCHis namn för banan eller salen\n@Example\t\t1. Idrottshall",
+                    "type": "string"
+                },
+                "member_booking_id": {
+                    "description": "@Description\tMedlemmens boknings-id i MATCHi\n@Example\t\t112291396",
+                    "type": "string"
+                },
+                "member_customer_id": {
+                    "description": "@Description\tMedlemmens kund-id i MATCHi, om det gick att läsa\n@Example\t\t4129789",
+                    "type": "integer"
+                },
+                "member_end": {
+                    "description": "@Description\tMedlemmens sluttid\n@Example\t\t2026-11-06T20:00:00+01:00",
+                    "type": "string"
+                },
+                "member_slot_ids": {
+                    "description": "@Description\tMedlemmens slot-id:n i MATCHi\n@Example\t\t[\"4a66b2f0-3177-4c9c-a7a5-3a54e44a9737\"]",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "member_start": {
+                    "description": "@Description\tMedlemmens starttid\n@Example\t\t2026-11-06T18:00:00+01:00",
+                    "type": "string"
+                },
+                "member_title": {
+                    "description": "@Description\tDet schemat visar om medlemmens bokning, t.ex. namn\n@Example\t\tAnna S.",
+                    "type": "string"
+                },
+                "member_type": {
+                    "description": "@Description\tMedlemmens bokningstyp i MATCHi\n@Example\t\tDEFAULT",
+                    "type": "string"
+                },
+                "notified_at": {
+                    "description": "@Description\tTidpunkten då personalen meddelades",
+                    "type": "string"
+                },
+                "recommendation": {
+                    "description": "@Description\tFörslag på hur medlemmen kan flyttas",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/store.Recommendation"
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "@Description\tKonfliktens status: proposed, executed, notified, rejected, resolved eller failed\n@Example\t\tproposed",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "@Description\tTidpunkten när konflikten senast ändrades",
                     "type": "string"
                 }
             }
@@ -976,6 +1279,38 @@ const docTemplate = `{
                 },
                 "matchi_court_name": {
                     "description": "@Description\tMATCHis namn för banan eller salen\n@Example\t\t1. Tennis - Vasa Bryggeri",
+                    "type": "string"
+                }
+            }
+        },
+        "store.Recommendation": {
+            "type": "object",
+            "properties": {
+                "alternatives": {
+                    "description": "@Description\tÖvriga förslag, i fallande ordning",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/store.Recommendation"
+                    }
+                },
+                "court_name": {
+                    "description": "@Description\tBanan eller salen som medlemmen kan flyttas till\n@Example\t\t2. Idrottshall",
+                    "type": "string"
+                },
+                "end": {
+                    "description": "@Description\tFörslagets sluttid\n@Example\t\t2026-11-06T20:00:00+01:00",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "@Description\tTyp av förslag: shorten_same_court, move_other_court, move_time eller none\n@Example\t\tmove_other_court",
+                    "type": "string"
+                },
+                "start": {
+                    "description": "@Description\tFörslagets starttid\n@Example\t\t2026-11-06T18:00:00+01:00",
+                    "type": "string"
+                },
+                "summary": {
+                    "description": "@Description\tKort beskrivning som personalen kan läsa\n@Example\t\tFlytta medlemmen till 2. Idrottshall 18:00-20:00.",
                     "type": "string"
                 }
             }
@@ -1051,9 +1386,17 @@ const docTemplate = `{
         "sync.Report": {
             "type": "object",
             "properties": {
+                "conflicts": {
+                    "description": "@Description\tAntal bokningar som inte kunde speglas i MATCHi för att tiden redan är bokad av någon annan\n@Example\t\t1",
+                    "type": "integer"
+                },
                 "created": {
                     "description": "@Description\tAntal bokningar som skapades i MATCHi\n@Example\t\t3",
                     "type": "integer"
+                },
+                "dry_run": {
+                    "description": "@Description\tTrue om inget skrevs - rapporten är bara en simulering\n@Example\t\tfalse",
+                    "type": "boolean"
                 },
                 "errors": {
                     "description": "@Description\tFel som uppstod under synkroniseringen",
@@ -1074,6 +1417,10 @@ const docTemplate = `{
                     "description": "@Description\tAntal bokningar i databasen som inte längre finns i det kommunala systemet\n@Example\t\t0",
                     "type": "integer"
                 },
+                "resolved_conflicts": {
+                    "description": "@Description\tAntal konflikter som stängdes för att kommunbokningen försvunnit\n@Example\t\t0",
+                    "type": "integer"
+                },
                 "skipped": {
                     "description": "@Description\tAntal bokningar i det kommunala systemet som hoppades över\n@Example\t\t5",
                     "type": "integer"
@@ -1087,6 +1434,15 @@ const docTemplate = `{
                     "type": "integer"
                 }
             }
+        },
+        "sync.decisionRequest": {
+            "type": "object",
+            "properties": {
+                "approved_by": {
+                    "description": "@Description\tNamnet på den anställda som beslutat\n@Example\t\tanna",
+                    "type": "string"
+                }
+            }
         }
     }
 }`
@@ -1097,8 +1453,8 @@ var SwaggerInfo = &swag.Spec{
 	Host:             "",
 	BasePath:         "/",
 	Schemes:          []string{},
-	Title:            "Repo Template API",
-	Description:      "API for repo-template project",
+	Title:            "STK API",
+	Description:      "API för Sundsvalls Tennisklubb",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

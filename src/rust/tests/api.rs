@@ -5,8 +5,8 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use repo_template_api::build_app;
-use repo_template_api::config::Config;
+use stk_api::build_app;
+use stk_api::config::Config;
 use tower::ServiceExt;
 
 fn app() -> axum::Router {

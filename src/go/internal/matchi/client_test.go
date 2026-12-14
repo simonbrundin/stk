@@ -122,3 +122,81 @@ func TestLoginWithoutKeycloakParams(t *testing.T) {
 		t.Errorf("felet = %v, vill ha ett fel om Keycloak-parametrar", err)
 	}
 }
+
+// TestLoginWithTOTP testar inloggning mot ett konto som kräver engångskod.
+//
+// Keycloak svarar med engångskodssidan efter att lösenordet godtagits, och
+// klienten måste då skicka en kod som räknats fram ur hemligheten.
+func TestLoginWithTOTP(t *testing.T) {
+	const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+
+	var (
+		server   *httptest.Server
+		otpCalls int
+		authURL  string
+	)
+
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login":
+			w.Write([]byte(keycloakPage))
+		case "/realms/matchi/login-actions/authenticate":
+			if r.FormValue("otp") == "" {
+				// Lösenordet godtogs - nu vill Keycloak ha engångskoden.
+				w.Write([]byte(`<html>login-otp.ftl
+<script>var kcContext = { "url": { "loginAction": "` + authURL + `" } };</script>
+</html>`))
+
+				return
+			}
+
+			otpCalls++
+			http.Redirect(w, r, "/facility/booking/index", http.StatusFound)
+		case "/facility/booking/index":
+			w.Write([]byte("<html>Tidsbokning</html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	authURL = server.URL + "/realms/matchi/login-actions/authenticate?session_code=s&execution=e&client_id=webapp&tab_id=t"
+
+	client := NewClient(server.URL, "user", "password", 5*time.Second, nil)
+	client.SetTOTPSecret(secret)
+
+	if err := client.Login(context.Background()); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	if otpCalls != 1 {
+		t.Errorf("engångskoden skickades %d gånger, vill ha 1", otpCalls)
+	}
+}
+
+// TestLoginWithoutTOTPSecret kontrollerar att ett konto med engångskod ger
+// ett tydligt fel när hemligheten saknas.
+func TestLoginWithoutTOTPSecret(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login":
+			w.Write([]byte(keycloakPage))
+		case "/realms/matchi/login-actions/authenticate":
+			w.Write([]byte(`<html>login-otp.ftl</html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "user", "password", 5*time.Second, nil)
+
+	err := client.Login(context.Background())
+	if err == nil {
+		t.Fatal("inloggning utan engångskodshemlighet ska ge ett fel")
+	}
+
+	if !strings.Contains(err.Error(), "MATCHI_TOTP_SECRET") {
+		t.Errorf("felet = %v, vill nämna MATCHI_TOTP_SECRET", err)
+	}
+}

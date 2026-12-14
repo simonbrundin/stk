@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
-	"github.com/simon/repo-template/internal/mapping"
-	"github.com/simon/repo-template/internal/matchi"
-	"github.com/simon/repo-template/internal/store"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/mapping"
+	"github.com/simonbrundin/stk/internal/matchi"
+	"github.com/simonbrundin/stk/internal/store"
 )
 
 // cacheTTL är hur länge ett schema från MATCHi återanvänds.

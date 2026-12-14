@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ type Client struct {
 	authRealmURL string
 	username     string
 	password     string
+	totpSecret   string
 	location     *time.Location
 	httpClient   *http.Client
 
@@ -62,6 +64,14 @@ func NewClient(baseURL, username, password string, timeout time.Duration, locati
 			Jar:     jar,
 		},
 	}
+}
+
+// SetTOTPSecret konfigurerar hemligheten bakom kontots engångskod (2FA).
+//
+// Utan hemligheten kan klienten inte logga in i ett konto som kräver en
+// engångskod.
+func (c *Client) SetTOTPSecret(secret string) {
+	c.totpSecret = strings.TrimSpace(secret)
 }
 
 // isEncryptedSecret identifierar ett värde som inte dekrypterats.
@@ -183,17 +193,91 @@ func (c *Client) loginOnce(ctx context.Context) error {
 	}
 	defer authResp.Body.Close()
 
-	if _, err := readBody(authResp); err != nil {
+	authBody, err := readBody(authResp)
+	if err != nil {
 		return fmt.Errorf("matchi: read auth response: %w", err)
 	}
 
-	// Steg 3: Kontrollera att vi landade på MATCHi och inte på login-sidan.
+	// Steg 3: Konton med tvåfaktorsinloggning får en sida till: Keycloak vill
+	// ha engångskoden innan sessionen skapas.
+	if isOTPPage(authBody) {
+		return c.submitOTP(ctx, authBody)
+	}
+
+	// Steg 4: Kontrollera att vi landade på MATCHi och inte på login-sidan.
 	finalURL := authResp.Request.URL
 	if finalURL.Host != "" && !strings.Contains(finalURL.Host, hostOf(c.baseURL)) {
 		return fmt.Errorf("matchi: inloggning misslyckades, hamnade på %s", finalURL.Host)
 	}
+
 	if strings.HasPrefix(finalURL.Path, "/login") {
 		return errors.New("matchi: inloggning misslyckades, sessionen återfördes till inloggningen")
+	}
+
+	return nil
+}
+
+// otpActionPattern plockar ut adressen till engångskodsformuläret ur
+// Keycloaks sida.
+var otpActionPattern = regexp.MustCompile(`"loginAction"\s*:\s*"([^"]+)"`)
+
+// isOTPPage avgör om svaret är Keycloaks engångskodssida.
+func isOTPPage(body string) bool {
+	return strings.Contains(body, "login-otp.ftl")
+}
+
+// submitOTP skickar engångskoden och kontrollerar att inloggningen gick
+// igenom.
+func (c *Client) submitOTP(ctx context.Context, page string) error {
+	if c.totpSecret == "" {
+		return errors.New("matchi: kontot kräver en engångskod - sätt MATCHI_TOTP_SECRET")
+	}
+
+	match := otpActionPattern.FindStringSubmatch(page)
+	if len(match) < 2 {
+		return errors.New("matchi: kunde inte hitta engångskodsformuläret")
+	}
+
+	action := strings.ReplaceAll(match[1], `\/`, "/")
+
+	code, err := totpCode(c.totpSecret, time.Now())
+	if err != nil {
+		return err
+	}
+
+	form := url.Values{
+		"otp":          {code},
+		"credentialId": {""},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, action, strings.NewReader(form.Encode()))
+	if err != nil {
+		return fmt.Errorf("matchi: create otp request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("matchi: skicka engångskod: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := readBody(resp)
+	if err != nil {
+		return fmt.Errorf("matchi: read otp response: %w", err)
+	}
+
+	finalURL := resp.Request.URL
+	if finalURL.Host != "" && !strings.Contains(finalURL.Host, hostOf(c.baseURL)) {
+		if isOTPPage(body) {
+			return errors.New("matchi: engångskoden godtogs inte")
+		}
+
+		return fmt.Errorf("matchi: inloggning misslyckades efter engångskod, hamnade på %s", finalURL.Host)
+	}
+
+	if strings.HasPrefix(finalURL.Path, "/login") {
+		return errors.New("matchi: inloggning misslyckades efter engångskod")
 	}
 
 	return nil

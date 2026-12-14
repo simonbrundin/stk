@@ -71,9 +71,13 @@ type Booking struct {
 	// @Example		2026-11-06T13:00:00+01:00
 	EndTime time.Time `json:"end_time"`
 
-	// @Description	Status för bokningen, t.ex. synced
+	// @Description	Status för bokningen, t.ex. synced eller conflict
 	// @Example		synced
 	Status string `json:"status"`
+
+	// @Description	Varför bokningen inte kunde speglas i MATCHi
+	// @Example		tiden är bokad i MATCHi på 1. Idrottshall: 18:00-19:00
+	LastError string `json:"last_error,omitempty"`
 
 	// @Description	Tidpunkten när raden skapades
 	// @Example		2026-11-06T10:00:00Z
@@ -143,6 +147,36 @@ CREATE TABLE IF NOT EXISTS bookings (
 
 CREATE INDEX IF NOT EXISTS idx_bookings_start_time ON bookings (start_time);
 CREATE INDEX IF NOT EXISTS idx_bookings_matchi_slot_id ON bookings (matchi_slot_id);
+
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS last_error TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS conflicts (
+    id                     BIGSERIAL PRIMARY KEY,
+    kommun_appointment_id  BIGINT NOT NULL,
+    kommun_resource_id     BIGINT NOT NULL,
+    matchi_court_id        BIGINT NOT NULL,
+    matchi_court_name      TEXT NOT NULL DEFAULT '',
+    desired_start          TIMESTAMPTZ NOT NULL,
+    desired_end            TIMESTAMPTZ NOT NULL,
+    member_booking_id      TEXT NOT NULL DEFAULT '',
+    member_slot_ids        TEXT NOT NULL DEFAULT '',
+    member_start           TIMESTAMPTZ NOT NULL,
+    member_end             TIMESTAMPTZ NOT NULL,
+    member_title           TEXT NOT NULL DEFAULT '',
+    member_customer_id     BIGINT NOT NULL DEFAULT 0,
+    member_type            TEXT NOT NULL DEFAULT '',
+    recommendation         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status                 TEXT NOT NULL DEFAULT 'proposed',
+    approved_by            TEXT NOT NULL DEFAULT '',
+    notified_at            TIMESTAMPTZ,
+    executed_at            TIMESTAMPTZ,
+    last_error             TEXT NOT NULL DEFAULT '',
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kommun_appointment_id, matchi_court_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_conflicts_status ON conflicts (status);
 `
 
 // EnsureSchema skapar tabellerna om de inte redan finns.
@@ -201,7 +235,7 @@ func (s *Store) ListCourtMappings(ctx context.Context) ([]CourtMapping, error) {
 func (s *Store) FindBooking(ctx context.Context, kommunAppointmentID, matchiCourtID int64) (*Booking, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT kommun_appointment_id, kommun_resource_id, matchi_court_id, matchi_booking_id,
-		       matchi_slot_id, start_time, end_time, status, created_at, updated_at
+		       matchi_slot_id, start_time, end_time, status, last_error, created_at, updated_at
 		FROM bookings
 		WHERE kommun_appointment_id = $1 AND matchi_court_id = $2`,
 		kommunAppointmentID, matchiCourtID)
@@ -221,8 +255,8 @@ func (s *Store) FindBooking(ctx context.Context, kommunAppointmentID, matchiCour
 func (s *Store) UpsertBooking(ctx context.Context, booking Booking) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO bookings (kommun_appointment_id, kommun_resource_id, matchi_court_id,
-		                      matchi_booking_id, matchi_slot_id, start_time, end_time, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		                      matchi_booking_id, matchi_slot_id, start_time, end_time, status, last_error)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (kommun_appointment_id, matchi_court_id)
 		DO UPDATE SET kommun_resource_id = EXCLUDED.kommun_resource_id,
 		              matchi_booking_id   = EXCLUDED.matchi_booking_id,
@@ -230,9 +264,10 @@ func (s *Store) UpsertBooking(ctx context.Context, booking Booking) error {
 		              start_time          = EXCLUDED.start_time,
 		              end_time            = EXCLUDED.end_time,
 		              status              = EXCLUDED.status,
+		              last_error          = EXCLUDED.last_error,
 		              updated_at          = NOW()`,
 		booking.KommunAppointmentID, booking.KommunResourceID, booking.MatchiCourtID,
-		booking.MatchiBookingID, booking.MatchiSlotID, booking.StartTime, booking.EndTime, booking.Status)
+		booking.MatchiBookingID, booking.MatchiSlotID, booking.StartTime, booking.EndTime, booking.Status, booking.LastError)
 	if err != nil {
 		return fmt.Errorf("store: upsert booking: %w", err)
 	}
@@ -244,7 +279,7 @@ func (s *Store) UpsertBooking(ctx context.Context, booking Booking) error {
 func (s *Store) ListBookingsInRange(ctx context.Context, from, to time.Time) ([]Booking, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT kommun_appointment_id, kommun_resource_id, matchi_court_id, matchi_booking_id,
-		       matchi_slot_id, start_time, end_time, status, created_at, updated_at
+		       matchi_slot_id, start_time, end_time, status, last_error, created_at, updated_at
 		FROM bookings
 		WHERE start_time < $2 AND end_time > $1
 		ORDER BY start_time`,
@@ -296,6 +331,7 @@ func scanBooking(row rowScanner) (*Booking, error) {
 		&booking.StartTime,
 		&booking.EndTime,
 		&booking.Status,
+		&booking.LastError,
 		&booking.CreatedAt,
 		&booking.UpdatedAt,
 	); err != nil {

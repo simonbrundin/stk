@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
-	"github.com/simon/repo-template/internal/store"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/store"
 )
 
 func TestLinkBooksAndStoresConnection(t *testing.T) {

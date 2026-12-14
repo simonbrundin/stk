@@ -63,7 +63,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 FROM gcr.io/distroless/static-debian12:nonroot AS runtime
 
 LABEL org.opencontainers.image.title="Go API" \
-      org.opencontainers.image.source="https://github.com/simon/repo-template" \
+      org.opencontainers.image.source="https://github.com/simonbrundin/stk" \
       org.opencontainers.image.description="Minimal Go API server"
 
 # Copy binary and OpenAPI docs

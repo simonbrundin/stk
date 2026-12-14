@@ -2,6 +2,7 @@ package matchi
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -168,6 +169,22 @@ func TestSlotsInRange(t *testing.T) {
 		t.Fatal("överlappande bokning accepteras inte")
 	}
 
+	// Avvisandet ska bära den bokning som ligger i vägen, så att
+	// synkroniseringen kan beskriva konflikten.
+	var taken *ErrSlotTaken
+	if !errors.As(err, &taken) {
+		t.Fatalf("felet är %T, vill ha *ErrSlotTaken", err)
+	}
+	if len(taken.Slots) == 0 {
+		t.Fatal("ErrSlotTaken saknar slotter")
+	}
+	if taken.Slots[0].BookingID == "" {
+		t.Error("ErrSlotTaken saknar boknings-id")
+	}
+	if taken.CourtName != "1. Tennis - Vasa Bryggeri" {
+		t.Errorf("court = %q", taken.CourtName)
+	}
+
 	// Ett intervall som täcker en fri slot ska accepteras.
 	free, err := slotsInRange(schedule, "1. Tennis - Vasa Bryggeri",
 		time.Date(2026, 11, 6, 8, 30, 0, 0, loc),
@@ -260,5 +277,15 @@ func TestLoginRejectsEncryptedSecrets(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "krypterat") {
 		t.Errorf("felmeddelandet ska nämna att lösenordet är krypterat, fick %q", err)
+	}
+}
+
+func TestRefundOption(t *testing.T) {
+	if got := refundOption(true); got != RefundFull {
+		t.Errorf("återbetalning = %q, vill ha %q", got, RefundFull)
+	}
+
+	if got := refundOption(false); got != RefundNone {
+		t.Errorf("utan återbetalning = %q, vill ha %q", got, RefundNone)
 	}
 }

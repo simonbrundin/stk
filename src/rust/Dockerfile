@@ -51,7 +51,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     rustup target add "$target"; \
     cargo build --release --locked --target "$target"; \
     mkdir -p /out; \
-    cp "/build/target/$target/release/repo-template-api" /out/repo-template-api
+    cp "/build/target/$target/release/stk-api" /out/stk-api
 
 # =============================================================================
 # Stage 2: Runtime - distroless (minimal attack surface)
@@ -59,10 +59,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM gcr.io/distroless/static-debian12:nonroot AS runtime
 
 LABEL org.opencontainers.image.title="Rust API" \
-      org.opencontainers.image.source="https://github.com/simon/repo-template" \
+      org.opencontainers.image.source="https://github.com/simonbrundin/stk" \
       org.opencontainers.image.description="REST-API byggd med Axum, Tokio och utoipa"
 
-COPY --from=builder /out/repo-template-api /api
+COPY --from=builder /out/stk-api /api
 
 ENV PORT=8080 \
     APP_VERSION=dev \

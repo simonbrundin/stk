@@ -21,11 +21,48 @@ import (
 	// finns, oberoende av vad basimageen innehåller.
 	_ "time/tzdata"
 
-	"github.com/simon/repo-template/internal/actorsmartbook"
-	"github.com/simon/repo-template/internal/matchi"
-	"github.com/simon/repo-template/internal/store"
-	"github.com/simon/repo-template/internal/sync"
+	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/mailer"
+	"github.com/simonbrundin/stk/internal/matchi"
+	"github.com/simonbrundin/stk/internal/notify"
+	"github.com/simonbrundin/stk/internal/store"
+	"github.com/simonbrundin/stk/internal/sync"
 )
+
+// conflictNotifier bygger notisen som mejlar personalen om nya konflikter.
+func conflictNotifier() sync.Notifier {
+	m := mailer.New(mailer.Config{
+		Addr:        os.Getenv("MAIL_SMTP_ADDR"),
+		Username:    os.Getenv("MAIL_USERNAME"),
+		Password:    os.Getenv("MAIL_PASSWORD"),
+		From:        os.Getenv("MAIL_FROM"),
+		ReplyTo:     os.Getenv("MAIL_REPLY_TO"),
+		To:          splitList(os.Getenv("MAIL_TO")),
+		InsecureTLS: os.Getenv("MAIL_INSECURE_TLS") == "true",
+	})
+	if !m.Enabled() {
+		return nil
+	}
+
+	return &notify.EmailNotifier{
+		Mailer:  m,
+		BaseURL: os.Getenv("MAIL_BASE_URL"),
+	}
+}
+
+// splitList delar en kommaseparerad lista och tar bort tomma värden.
+func splitList(value string) []string {
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+
+	return result
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -39,7 +76,13 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	dsn := os.Getenv("DATABASE_URL")
+	// Långa avstämningar gör många frågor. Neon:s poolade endpoint
+	// (PgBouncer) kan då svara "unnamed prepared statement does not exist",
+	// så den direkta anslutningen används när den finns.
+	dsn := os.Getenv("DATABASE_URL_UNPOOLED")
+	if dsn == "" {
+		dsn = os.Getenv("DATABASE_URL")
+	}
 	if dsn == "" {
 		return fmt.Errorf("DATABASE_URL saknas")
 	}
@@ -71,6 +114,7 @@ func run() error {
 		matchi.DefaultTimeout,
 		nil,
 	)
+	matchiClient.SetTOTPSecret(os.Getenv("MATCHI_TOTP_SECRET"))
 
 	syncer := sync.New(kommunClient, matchiClient, db, sync.Config{
 		Days:               envInt("SYNC_DAYS", sync.DefaultDays),
@@ -78,6 +122,8 @@ func run() error {
 		OrganizationFilter: os.Getenv("SYNC_ORGANIZATION_FILTER"),
 		RemoveOrphans:      os.Getenv("SYNC_REMOVE_ORPHANS") == "true",
 		DryRun:             os.Getenv("SYNC_DRY_RUN") == "true",
+		VerifyAll:          os.Getenv("SYNC_VERIFY_ALL") == "true",
+		Notifier:           conflictNotifier(),
 	}, kommunClient.Location())
 
 	report, err := syncer.Run(ctx)
