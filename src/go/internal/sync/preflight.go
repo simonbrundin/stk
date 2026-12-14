@@ -16,7 +16,7 @@ const maxSamples = 20
 
 // preflight beskriver vad en skarp körning skulle göra, utan att skriva
 // något i MATCHi eller databasen.
-func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, report *Report) {
+func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, report *Report) {
 	existing, err := s.store.FindBooking(ctx, appointment.ID, court.MatchiCourtID)
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte läsa bokning %d: %v", appointment.ID, err))
@@ -35,7 +35,7 @@ func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appoi
 		return
 	}
 
-	state, occupied := classifyRange(schedule, court.MatchiCourtName, start, end)
+	state, occupied := classifyRange(schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName])
 
 	switch state {
 	case rangeFree:
@@ -61,12 +61,12 @@ const (
 )
 
 // classifyRange avgör vad som skulle hända med tiden i MATCHi.
-func classifyRange(schedule *matchi.Schedule, court string, start, end time.Time) (string, []matchi.Slot) {
+func classifyRange(schedule *matchi.Schedule, court string, start, end time.Time, kommun []timeRange) (string, []matchi.Slot) {
 	if spansFree(schedule, court, start, end) {
 		return rangeFree, nil
 	}
 
-	if _, ok := matchingBookedSlot(schedule, court, start, end); ok {
+	if _, ok := matchingBookedSlot(schedule, court, start, end, kommun); ok {
 		return rangeAdopted, nil
 	}
 

@@ -255,6 +255,7 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 	seen := map[int64]bool{}
 	courtNames := mappingCourtNames(mappings)
 	schedules := map[string]*matchi.Schedule{}
+	ranges := kommunRanges(appointments, mappings, filter)
 
 	for _, appointment := range appointments {
 		courts := mapping.Courts(appointment, mappings)
@@ -277,7 +278,7 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 		}
 
 		for _, court := range courts {
-			s.syncBooking(ctx, appointment, court, start, end, courtNames, schedules, report)
+			s.syncBooking(ctx, appointment, court, start, end, courtNames, schedules, ranges, report)
 		}
 	}
 
@@ -297,9 +298,9 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 // Synkroniseringen är självåterställande: om bokningen har flyttats eller
 // tagits bort direkt i MATCHi flyttas eller bokas den om, så att MATCHi
 // alltid speglar det kommunala bokningssystemet.
-func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, report *Report) {
+func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, report *Report) {
 	if s.config.Preflight {
-		s.preflight(ctx, appointment, court, start, end, courtNames, schedules, report)
+		s.preflight(ctx, appointment, court, start, end, courtNames, schedules, ranges, report)
 		return
 	}
 
@@ -310,7 +311,7 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 	}
 
 	if existing == nil {
-		s.createBooking(ctx, appointment, court, start, end, courtNames, report)
+		s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, report)
 		return
 	}
 
@@ -319,7 +320,7 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 	if isOpenConflict(existing, start, end) {
 		// Personalen kan ha lagt in bokningen för hand efter att konflikten
 		// skapades - då adopteras den och ärendet stängs.
-		if s.adoptMatchingBooking(ctx, appointment, court, start, end, schedules, report) {
+		if s.adoptMatchingBooking(ctx, appointment, court, start, end, schedules, ranges, report) {
 			return
 		}
 
@@ -363,7 +364,7 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 	}
 
 	// Bokningen finns inte kvar i MATCHi, så den bokas om.
-	s.createBooking(ctx, appointment, court, start, end, courtNames, report)
+	s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, report)
 }
 
 // maxWindowDays är kommunens API-gräns för en period.
@@ -422,6 +423,80 @@ func (s *Syncer) schedule(ctx context.Context, schedules map[string]*matchi.Sche
 	return schedule, nil
 }
 
+// timeRange är ett tidsintervall.
+type timeRange struct {
+	start time.Time
+	end   time.Time
+}
+
+// kommunRanges bygger kommunens bokade intervall per MATCHi-bana.
+//
+// Intervallet används för att avgöra om ett sammanhängande block i MATCHi
+// ligger helt inom kommunens bokade tid - då är det kommunens eget block,
+// även om kommunen har delat upp det i flera bokningar.
+func kommunRanges(appointments []actorsmartbook.Appointment, mappings []store.CourtMapping, filter *organizationFilter) map[string][]timeRange {
+	ranges := map[string][]timeRange{}
+
+	for _, appointment := range appointments {
+		if !filter.Matches(appointment) {
+			continue
+		}
+
+		start, end := matchi.NormalizeRange(appointment.Start, appointment.End)
+		if !end.After(start) {
+			continue
+		}
+
+		for _, court := range mapping.Courts(appointment, mappings) {
+			ranges[court.MatchiCourtName] = append(ranges[court.MatchiCourtName], timeRange{start: start, end: end})
+		}
+	}
+
+	for court, list := range ranges {
+		ranges[court] = mergeRanges(list)
+	}
+
+	return ranges
+}
+
+// mergeRanges slår ihop överlappande och intilliggande intervall.
+func mergeRanges(ranges []timeRange) []timeRange {
+	if len(ranges) < 2 {
+		return ranges
+	}
+
+	for i := 1; i < len(ranges); i++ {
+		for j := i; j > 0 && ranges[j].start.Before(ranges[j-1].start); j-- {
+			ranges[j], ranges[j-1] = ranges[j-1], ranges[j]
+		}
+	}
+
+	merged := []timeRange{ranges[0]}
+	for _, current := range ranges[1:] {
+		last := &merged[len(merged)-1]
+		if !current.start.After(last.end) {
+			if current.end.After(last.end) {
+				last.end = current.end
+			}
+			continue
+		}
+		merged = append(merged, current)
+	}
+
+	return merged
+}
+
+// insideRanges avgör om ett intervall ligger helt inom något av intervallen.
+func insideRanges(ranges []timeRange, start, end time.Time) bool {
+	for _, r := range ranges {
+		if !start.Before(r.start) && !end.After(r.end) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // isOpenConflict avgör om en bokning redan väntar på en lösning för samma tid.
 func isOpenConflict(existing *store.Booking, start, end time.Time) bool {
 	return existing.Status == StatusConflict &&
@@ -430,7 +505,7 @@ func isOpenConflict(existing *store.Booking, start, end time.Time) bool {
 }
 
 // createBooking bokar en tid i MATCHi och sparar bokningen i databasen.
-func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, report *Report) {
+func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, ranges map[string][]timeRange, report *Report) {
 	if s.config.DryRun {
 		report.Created++
 		return
@@ -449,7 +524,7 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 			// Personalen kan redan ha lagt in kommunens bokning för hand.
 			// Täcker den kommunens tid exakt är det samma bokning - då
 			// adopteras den i stället för att bli en konflikt.
-			if slot, ok := matchingBookedSlot(taken.Schedule, court.MatchiCourtName, start, end); ok {
+			if slot, ok := matchingBookedSlot(taken.Schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName]); ok {
 				s.saveBooking(ctx, appointment, court, slot, start, end, report)
 				s.resolveOpenConflict(ctx, appointment, court)
 				report.Adopted++
@@ -517,13 +592,13 @@ func (s *Syncer) saveBooking(ctx context.Context, appointment actorsmartbook.App
 // adoptMatchingBooking adopterar en bokning som redan täcker kommunens tid.
 //
 // Returnerar true när en matchande bokning hittades och sparades.
-func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, schedules map[string]*matchi.Schedule, report *Report) bool {
+func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, report *Report) bool {
 	schedule, err := s.schedule(ctx, schedules, start)
 	if err != nil {
 		return false
 	}
 
-	matched, ok := matchingBookedSlot(schedule, court.MatchiCourtName, start, end)
+	matched, ok := matchingBookedSlot(schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName])
 	if !ok {
 		return false
 	}
@@ -543,7 +618,7 @@ func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmar
 // sammanhängande följder av bokade slotter ihop, och en sådan följd måste
 // börja och sluta exakt på kommunens tider - annars vore det en medlems
 // bokning som bara delvis överlappar.
-func matchingBookedSlot(schedule *matchi.Schedule, court string, start, end time.Time) (matchi.Slot, bool) {
+func matchingBookedSlot(schedule *matchi.Schedule, court string, start, end time.Time, kommun []timeRange) (matchi.Slot, bool) {
 	if schedule == nil {
 		return matchi.Slot{}, false
 	}
@@ -567,22 +642,40 @@ func matchingBookedSlot(schedule *matchi.Schedule, court string, start, end time
 		}
 	}
 
-	// Gå igenom sammanhängande följder och leta efter en som matchar exakt.
+	// Gå igenom sammanhängande följder och leta efter det block som täcker
+	// kommunens tid.
 	var run []matchi.Slot = []matchi.Slot{slots[0]}
 
 	flush := func() (matchi.Slot, bool) {
 		first, last := run[0], run[len(run)-1]
-		if !first.Start.Equal(start) || !last.End.Equal(end) {
+
+		// Blocket måste täcka kommunens tid ...
+		if first.Start.After(start) || last.End.Before(end) {
+			return matchi.Slot{}, false
+		}
+
+		// ... och ligga helt inom kommunens bokade tid. Då är det kommunens
+		// eget block, även om kommunen delat upp det i flera bokningar.
+		if !insideRanges(kommun, first.Start, last.End) {
 			return matchi.Slot{}, false
 		}
 
 		slotIDs := make([]string, 0, len(run))
 		bookingIDs := make([]string, 0, len(run))
+
 		for _, slot := range run {
+			// Bara de halvtimmar som hör till den här kommunbokningen.
+			if !overlapsRange(slot.Start, slot.End, start, end) {
+				continue
+			}
 			slotIDs = append(slotIDs, slot.SlotID)
 			if slot.BookingID != "" && (len(bookingIDs) == 0 || bookingIDs[len(bookingIDs)-1] != slot.BookingID) {
 				bookingIDs = append(bookingIDs, slot.BookingID)
 			}
+		}
+
+		if len(slotIDs) == 0 {
+			return matchi.Slot{}, false
 		}
 
 		return matchi.Slot{
@@ -590,8 +683,8 @@ func matchingBookedSlot(schedule *matchi.Schedule, court string, start, end time
 			SlotID:    strings.Join(slotIDs, ","),
 			BookingID: strings.Join(bookingIDs, ","),
 			Title:     first.Title,
-			Start:     first.Start,
-			End:       last.End,
+			Start:     start,
+			End:       end,
 		}, true
 	}
 
