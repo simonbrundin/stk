@@ -1,6 +1,12 @@
-# OIDC-skydd på stk.simonbrundin.com via samma Zitadel-klient som
-# Longhorn/Flux/Dashboard (applikationen "cluster-ui" har en callback-URL
-# per värd).
+# OIDC-skydd på stk.simonbrundin.com.
+#
+# Egen Zitadel-klient (appen "stk" i projektet "stk", orgen simon-brundin-ab)
+# i stället för den delade "cluster-ui"-klienten. Projektet har
+# projectRoleCheck=true, så Zitadel utfärdar bara token till användare som
+# har en roll i projektet. Åtkomstlistan är alltså projektdeltagarna i
+# Zitadel - just nu bara rollen "viewer" tilldelad simonbrundin.
+#
+# Klient-id/hemlighet ligger i environments/prod/secrets/oidc.enc.yaml.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
@@ -13,8 +19,9 @@ spec:
   oidc:
     provider:
       issuer: "https://auth.simonbrundin.com"
-    clientID: "392027778305753717"
+    clientID: "403951390277242529"
     clientSecret:
       name: "stk-oidc-client"
     redirectURL: "https://stk.simonbrundin.com/oauth2/callback"
     logoutPath: "/logout"
+    refreshToken: true
