@@ -12,5 +12,8 @@ export interface Me {
 
 /** Hämtar uppgifterna om den inloggade användaren. */
 export async function fetchMe(): Promise<Me> {
-  return await $fetch<Me>('/api/me')
+  const me = await $fetch<Me>('/api/me')
+
+  // API:t kan svara null när rollistan är tom - normalisera här.
+  return { ...me, roles: me.roles ?? [] }
 }

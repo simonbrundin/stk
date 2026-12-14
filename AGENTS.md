@@ -1211,6 +1211,31 @@ läses en gång per synkkörning och **varje ändring loggas** i `change_log`.
 | `sync.update_comments` | `false` | spegla kommunens beskrivning till MATCHis kommentar |
 | `matchi.staff_customer_id` | `4129789` | personalens kund ("BAB ströbokning") |
 
+### Behörighet och inloggning
+
+Gatewayen autentiserar med Zitadel (`SecurityPolicy stk-oidc`). Ändrande
+endpoints kräver dessutom rollen `admin` i Zitadels projekt `stk`:
+
+| Variabel | Prod | Dev |
+| -------- | ---- | --- |
+| `AUTH_REQUIRED` | `true` | `false` (ingen gateway) |
+| `OIDC_USERINFO_URL` | `https://auth.simonbrundin.com/oidc/v1/userinfo` | tom |
+| `OIDC_ADMIN_ROLE` | `admin` | `admin` |
+
+Access-token kommer som `Authorization: Bearer` (`forwardAccessToken` i
+SecurityPolicy), rollerna läses ur Zitadels userinfo (claim
+`urn:zitadel:iam:org:project:roles`) och cachas i en minut. Saknas token
+nekas anropet - kontrollen faller stängt.
+
+`GET /me` returnerar användare och roller, så att gränssnittet kan visa dem.
+"Logga ut" är en vanlig länk till gatewayens `/logout`.
+
+> **Zitadel-appen måste tillåta adressen efter utloggning.** Envoy skickar
+> `post_logout_redirect_uri=https://stk.simonbrundin.com/` (roten, inte
+> `/logout`). Zitadel svarar `invalid_request: post_logout_redirect_uri
+> invalid` om adressen inte finns i appens `postLogoutRedirectUris`. Appen
+> `stk` (client `403951390277242529`) har därför både `/logout` och `/`.
+
 **Gränsen mot miljövariabler:** anslutningar och hemligheter ligger kvar i
 miljövariabler, och säkerhetsbrytarna `SYNC_DRY_RUN`, `MAIL_ENABLED` och
 `SYNC_PREFLIGHT` likaså — de ska gå att slå av utan att först skriva i

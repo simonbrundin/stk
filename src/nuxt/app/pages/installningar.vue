@@ -159,8 +159,8 @@ onMounted(() => {
         <div v-if="me?.authenticated">
           <p class="who__label">Roller</p>
           <p class="who__roles">
-            <span v-for="role in me.roles" :key="role" class="badge">{{ role }}</span>
-            <span v-if="me.roles.length === 0" class="muted">inga roller i projektet</span>
+            <span v-for="role in me.roles ?? []" :key="role" class="badge">{{ role }}</span>
+            <span v-if="(me.roles ?? []).length === 0" class="muted">inga roller i projektet</span>
           </p>
         </div>
 

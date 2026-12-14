@@ -80,12 +80,12 @@ func (a *Admin) Allowed(ctx context.Context, token string) (bool, string) {
 // ingen token finns.
 func (a *Admin) Roles(ctx context.Context, token string) ([]string, bool) {
 	if !a.Required {
-		return nil, false
+		return []string{}, false
 	}
 
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return nil, false
+		return []string{}, false
 	}
 
 	if entry, ok := a.cache[token]; ok && time.Now().Before(entry.until) {
@@ -95,7 +95,7 @@ func (a *Admin) Roles(ctx context.Context, token string) ([]string, bool) {
 	roles, err := a.check(ctx, token)
 	if err != nil {
 		log.Printf("auth: kunde inte hämta roller: %v", err)
-		return nil, false
+		return []string{}, false
 	}
 
 	a.cache[token] = cacheEntry{roles: roles, until: time.Now().Add(time.Minute)}
@@ -132,7 +132,8 @@ func (a *Admin) check(ctx context.Context, token string) ([]string, error) {
 
 	roleMap, ok := claims[rolesClaim].(map[string]any)
 	if !ok {
-		return nil, nil
+		// Tom lista, inte null - gränssnittet läser length på den.
+		return []string{}, nil
 	}
 
 	names := make([]string, 0, len(roleMap))
