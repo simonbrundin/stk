@@ -16,3 +16,4 @@ configMapGenerator:
     files:
       - schema.sql=schema.sql
       - seeds.sql=seeds.sql
+      - mappings.sql=mappings.sql

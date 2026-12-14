@@ -179,10 +179,33 @@ CREATE TABLE IF NOT EXISTS conflicts (
 CREATE INDEX IF NOT EXISTS idx_conflicts_status ON conflicts (status);
 `
 
+// schemaLockKey serialiserar schemakörningen mellan poddar.
+const schemaLockKey int64 = 4711001
+
 // EnsureSchema skapar tabellerna om de inte redan finns.
+//
+// Flera poddar kan starta samtidigt (API:t och ett sync-jobb), och
+// CREATE TABLE IF NOT EXISTS är inte säkert att köra parallellt i Postgres -
+// det kan ge "duplicate key value violates unique constraint
+// pg_type_typname_nsp_index". Därför tar körningen en advisory-lås i en
+// transaktion.
 func (s *Store) EnsureSchema(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, schemaSQL); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin schema: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", schemaLockKey); err != nil {
+		return fmt.Errorf("store: lås schema: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("store: create schema: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit schema: %w", err)
 	}
 
 	return nil
