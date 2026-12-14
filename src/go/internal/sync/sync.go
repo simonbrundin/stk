@@ -1154,10 +1154,6 @@ func (s *Syncer) saveMemberDetails(ctx context.Context, conflict *store.Conflict
 	}
 }
 
-// notificationDelay är pausen mellan mejlen, så att mejlserverns rate limit
-// inte slår till när flera konflikter upptäcks i samma körning.
-const notificationDelay = time.Second
-
 // retryNotifications skickar om notiser som misslyckades i en tidigare
 // körning.
 func (s *Syncer) retryNotifications(ctx context.Context, report *Report) {
