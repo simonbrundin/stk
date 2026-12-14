@@ -9,10 +9,14 @@ package sync
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"regexp"
+	"strconv"
 	"strings"
 	stdsync "sync"
 	"time"
@@ -81,6 +85,9 @@ type Store interface {
 	GetConflict(ctx context.Context, id int64) (*store.Conflict, error)
 	UpdateConflict(ctx context.Context, conflict store.Conflict) error
 	MarkConflictNotified(ctx context.Context, id int64) error
+
+	LogChange(ctx context.Context, change store.Change) error
+	GetSettings(ctx context.Context) (map[string]string, error)
 }
 
 // Notifier meddelar personalen när en ny konflikt har upptäckts.
@@ -153,6 +160,9 @@ type Syncer struct {
 
 	detailsMu stdsync.Mutex
 	details   map[string]*matchi.BookingDetails
+
+	// runID identifierar en synkkörning i ändringsloggen.
+	runID string
 }
 
 // DefaultLocation är tidszonen anläggningarna ligger i.
@@ -254,7 +264,26 @@ type Report struct {
 }
 
 // Run synkroniserar det kommunala bokningssystemet mot MATCHi.
+//
+// Policyn (vilka organisationer som speglas, hur många dygn, om kommentarer
+// ska uppdateras) läses ur settings-tabellen och har defaultvärden i koden.
+// Säkerhetsbrytarna SYNC_DRY_RUN/MAIL_ENABLED är kvar som miljövariabler.
 func (s *Syncer) Run(ctx context.Context) (*Report, error) {
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		log.Printf("sync: kunde inte läsa inställningar, använder standard: %v", err)
+		settings = nil
+	}
+
+	run := New(s.kommun, s.matchiClient, s.store, applyPolicy(s.config, settings), s.loc)
+	run.invalidateCache = s.invalidateCache
+	run.runID = newRunID()
+
+	return run.execute(ctx)
+}
+
+// execute kör själva synkroniseringen.
+func (s *Syncer) execute(ctx context.Context) (*Report, error) {
 	mappings, err := s.store.ListCourtMappings(ctx)
 	if err != nil {
 		return nil, err
@@ -528,6 +557,77 @@ func insideRanges(ranges []timeRange, start, end time.Time) bool {
 	return false
 }
 
+// applyPolicy lägger settings-tabellens värden ovanpå konfigurationen.
+func applyPolicy(config Config, settings map[string]string) Config {
+	if settings == nil {
+		return config
+	}
+
+	if value := strings.TrimSpace(settings["sync.organization_filter"]); value != "" {
+		config.OrganizationFilter = value
+	}
+	if value := strings.TrimSpace(settings["sync.days"]); value != "" {
+		if days, err := strconv.Atoi(value); err == nil && days > 0 {
+			config.Days = days
+		}
+	}
+	if value, ok := settings["sync.remove_orphans"]; ok {
+		config.RemoveOrphans = value == "true"
+	}
+	if value, ok := settings["sync.update_comments"]; ok {
+		config.UpdateComments = value == "true"
+	}
+	if value := strings.TrimSpace(settings["matchi.staff_customer_id"]); value != "" {
+		if id, err := strconv.ParseInt(value, 10, 64); err == nil && id > 0 {
+			config.StaffCustomerID = id
+		}
+	}
+
+	return config
+}
+
+// newRunID skapar en kort identifierare för en körning.
+func newRunID() string {
+	buf := make([]byte, 4)
+	if _, err := rand.Read(buf); err != nil {
+		return "run"
+	}
+
+	return hex.EncodeToString(buf)
+}
+
+// logChange skriver en rad i ändringsloggen. Fel här får aldrig stoppa
+// synkroniseringen.
+func (s *Syncer) logChange(ctx context.Context, change store.Change) {
+	if s.runID == "" {
+		return
+	}
+
+	change.RunID = s.runID
+	if change.Actor == "" {
+		change.Actor = "sync"
+	}
+
+	if err := s.store.LogChange(ctx, change); err != nil {
+		log.Printf("sync: kunde inte logga ändring: %v", err)
+	}
+}
+
+// encodeIDs slår ihop id:n till en sträng.
+func encodeIDs(ids []string) string {
+	return strings.Join(ids, ",")
+}
+
+// jsonOf kodar ett värde till JSON för loggen.
+func jsonOf(value any) json.RawMessage {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+
+	return encoded
+}
+
 // isOpenConflict avgör om en bokning redan väntar på en lösning för samma tid.
 func isOpenConflict(existing *store.Booking, start, end time.Time) bool {
 	return existing.Status == StatusConflict &&
@@ -557,8 +657,17 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 			// adopteras den i stället för att bli en konflikt.
 			if slot, ok := s.adoptable(ctx, taken.Schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName]); ok {
 				s.saveBooking(ctx, appointment, court, slot, start, end, report)
+				s.logChange(ctx, store.Change{
+					Action:              store.ActionAdopted,
+					KommunAppointmentID: appointment.ID,
+					MatchiCourtID:       court.MatchiCourtID,
+					MatchiBookingID:     slot.BookingID,
+					MatchiSlotID:        slot.SlotID,
+					After:               jsonOf(map[string]any{"start": start, "end": end, "court": court.MatchiCourtName}),
+					Detail:              "bokningen fanns redan i MATCHi och adopterades",
+				})
 				s.resolveOpenConflict(ctx, appointment, court)
-				s.updateComment(ctx, appointment, slot, report)
+				s.updateComment(ctx, appointment, court, slot, report)
 				report.Adopted++
 				return
 			}
@@ -572,6 +681,16 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 	}
 
 	s.saveBooking(ctx, appointment, court, matchi.Slot{SlotID: result.SlotID, BookingID: result.BookingID}, start, end, report)
+
+	s.logChange(ctx, store.Change{
+		Action:              store.ActionCreated,
+		KommunAppointmentID: appointment.ID,
+		MatchiCourtID:       court.MatchiCourtID,
+		MatchiBookingID:     result.BookingID,
+		MatchiSlotID:        result.SlotID,
+		After:               jsonOf(map[string]any{"start": start, "end": end, "court": court.MatchiCourtName}),
+		Detail:              "bokningen skapades i MATCHi",
+	})
 
 	s.resolveOpenConflict(ctx, appointment, court)
 
@@ -597,6 +716,17 @@ func (s *Syncer) moveBooking(ctx context.Context, appointment actorsmartbook.App
 	}
 
 	s.saveBooking(ctx, appointment, court, matchi.Slot{SlotID: result.SlotID, BookingID: result.BookingID}, start, end, report)
+
+	s.logChange(ctx, store.Change{
+		Action:              store.ActionMoved,
+		KommunAppointmentID: appointment.ID,
+		MatchiCourtID:       court.MatchiCourtID,
+		MatchiBookingID:     result.BookingID,
+		MatchiSlotID:        result.SlotID,
+		Before:              jsonOf(map[string]any{"slot_id": slotID}),
+		After:               jsonOf(map[string]any{"start": start, "end": end, "court": court.MatchiCourtName}),
+		Detail:              "bokningen flyttades till kommunens tid",
+	})
 
 	report.Moved++
 }
@@ -636,8 +766,17 @@ func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmar
 	}
 
 	s.saveBooking(ctx, appointment, court, matched, start, end, report)
+	s.logChange(ctx, store.Change{
+		Action:              store.ActionAdopted,
+		KommunAppointmentID: appointment.ID,
+		MatchiCourtID:       court.MatchiCourtID,
+		MatchiBookingID:     matched.BookingID,
+		MatchiSlotID:        matched.SlotID,
+		After:               jsonOf(map[string]any{"start": start, "end": end, "court": court.MatchiCourtName}),
+		Detail:              "öppen konflikt löstes genom adoption",
+	})
 	s.resolveOpenConflict(ctx, appointment, court)
-	s.updateComment(ctx, appointment, matched, report)
+	s.updateComment(ctx, appointment, court, matched, report)
 	report.Adopted++
 
 	return true
@@ -678,7 +817,7 @@ func (s *Syncer) bookingCustomer(ctx context.Context, slotID string) (int64, boo
 // updateComment speglar kommunens beskrivning till MATCHi.
 //
 // Bara kommentaren ändras - kund, tid och typ skickas tillbaka orörda.
-func (s *Syncer) updateComment(ctx context.Context, appointment actorsmartbook.Appointment, matched matchi.Slot, report *Report) {
+func (s *Syncer) updateComment(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, matched matchi.Slot, report *Report) {
 	if !s.config.UpdateComments || s.config.DryRun || s.config.Preflight {
 		return
 	}
@@ -710,6 +849,16 @@ func (s *Syncer) updateComment(ctx context.Context, appointment actorsmartbook.A
 	s.detailsMu.Lock()
 	details.Comment = desired
 	s.detailsMu.Unlock()
+
+	s.logChange(ctx, store.Change{
+		Action:              store.ActionCommentUpdated,
+		KommunAppointmentID: appointment.ID,
+		MatchiCourtID:       court.MatchiCourtID,
+		MatchiSlotID:        slotID,
+		Before:              jsonOf(map[string]string{"comment": details.Comment}),
+		After:               jsonOf(map[string]string{"comment": desired}),
+		Detail:              "kommentaren speglades från kommunens bokning",
+	})
 
 	report.Updated++
 }
@@ -938,6 +1087,16 @@ func (s *Syncer) saveConflict(ctx context.Context, appointment actorsmartbook.Ap
 	}
 
 	if created {
+		s.logChange(ctx, store.Change{
+			Action:              store.ActionConflictOpened,
+			KommunAppointmentID: appointment.ID,
+			MatchiCourtID:       court.MatchiCourtID,
+			MatchiBookingID:     bookingID,
+			MatchiSlotID:        encodeIDs(slotIDs),
+			After:               jsonOf(map[string]any{"start": start, "end": end, "court": court.MatchiCourtName}),
+			Detail:              describeConflict(taken),
+		})
+
 		s.notifyConflict(ctx, conflict, report)
 	}
 }
@@ -1020,7 +1179,15 @@ func (s *Syncer) resolveOpenConflict(ctx context.Context, appointment actorsmart
 	conflict.Status = store.ConflictResolved
 	if err := s.store.UpdateConflict(ctx, *conflict); err != nil {
 		log.Printf("sync: kunde inte stänga konflikt %d: %v", conflict.ID, err)
+		return
 	}
+
+	s.logChange(ctx, store.Change{
+		Action:              store.ActionConflictResolved,
+		KommunAppointmentID: appointment.ID,
+		MatchiCourtID:       court.MatchiCourtID,
+		Detail:              "kommunens bokning finns nu i MATCHi",
+	})
 }
 
 // memberRange sammanfattar de slotter som en medlemsbokning täcker.
@@ -1160,6 +1327,15 @@ func (s *Syncer) handleOrphans(ctx context.Context, seen map[int64]bool, from, t
 				continue
 			}
 		}
+
+		s.logChange(ctx, store.Change{
+			Action:              store.ActionOrphanCancelled,
+			KommunAppointmentID: booking.KommunAppointmentID,
+			MatchiCourtID:       booking.MatchiCourtID,
+			MatchiBookingID:     booking.MatchiBookingID,
+			MatchiSlotID:        booking.MatchiSlotID,
+			Detail:              "bokningen finns inte längre i kommunens system och avbokades",
+		})
 
 		if err := s.store.DeleteBooking(ctx, booking.KommunAppointmentID, booking.MatchiCourtID); err != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("kunde inte ta bort bokning %d: %v", booking.KommunAppointmentID, err))

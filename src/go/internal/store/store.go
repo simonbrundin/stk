@@ -177,6 +177,32 @@ CREATE TABLE IF NOT EXISTS conflicts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_conflicts_status ON conflicts (status);
+
+CREATE TABLE IF NOT EXISTS change_log (
+    id                     BIGSERIAL PRIMARY KEY,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    run_id                 TEXT NOT NULL DEFAULT '',
+    actor                  TEXT NOT NULL,
+    action                 TEXT NOT NULL,
+    kommun_appointment_id  BIGINT NOT NULL DEFAULT 0,
+    matchi_court_id        BIGINT NOT NULL DEFAULT 0,
+    matchi_booking_id      TEXT NOT NULL DEFAULT '',
+    matchi_slot_id         TEXT NOT NULL DEFAULT '',
+    before                 JSONB,
+    after                  JSONB,
+    detail                 TEXT NOT NULL DEFAULT '',
+    error                  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_change_log_created_at ON change_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_change_log_appointment ON change_log (kommun_appointment_id);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by  TEXT NOT NULL DEFAULT ''
+);
 `
 
 // schemaLockKey serialiserar schemakörningen mellan poddar.

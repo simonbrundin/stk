@@ -154,6 +154,8 @@ type fakeStore struct {
 	mappings  []store.CourtMapping
 	bookings  map[[2]int64]store.Booking
 	conflicts map[[2]int64]store.Conflict
+	settings  map[string]string
+	changes   []store.Change
 	nextID    int64
 }
 
@@ -162,6 +164,7 @@ func newFakeStore(mappings []store.CourtMapping) *fakeStore {
 		mappings:  mappings,
 		bookings:  map[[2]int64]store.Booking{},
 		conflicts: map[[2]int64]store.Conflict{},
+		settings:  map[string]string{},
 	}
 }
 
@@ -206,6 +209,16 @@ func (f *fakeStore) ListConflicts(_ context.Context, status string) ([]store.Con
 	}
 
 	return conflicts, nil
+}
+
+func (f *fakeStore) GetSettings(context.Context) (map[string]string, error) {
+	return f.settings, nil
+}
+
+func (f *fakeStore) LogChange(_ context.Context, change store.Change) error {
+	f.changes = append(f.changes, change)
+
+	return nil
 }
 
 func (f *fakeStore) ListUnnotifiedConflicts(context.Context) ([]store.Conflict, error) {
@@ -1735,5 +1748,86 @@ func TestPreflightReportsUnknownCourtAsError(t *testing.T) {
 
 	if len(report.Errors) == 0 {
 		t.Error("felaktigt bannamn ska rapporteras som fel")
+	}
+}
+
+// TestChangeLogRecordsAdoption kontrollerar att adoptionen hamnar i loggen.
+func TestChangeLogRecordsAdoption(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+	end := start.Add(90 * time.Minute)
+
+	schedule := scheduleFor(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc),
+		[]string{"1. Idrottshall"}, map[string][][2]int{"1. Idrottshall": {{18 * 60, 19*60 + 30}}})
+	booked := bookedSlots(schedule, "1. Idrottshall")
+
+	matchiClient := &fakeMatchi{
+		slots:            schedule.Slots,
+		memberCustomerID: DefaultStaffCustomerID,
+		taken:            &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: schedule},
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773}, loc)
+
+	if _, err := syncer.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(db.changes) == 0 {
+		t.Fatal("inga rader i ändringsloggen")
+	}
+
+	found := false
+	for _, change := range db.changes {
+		if change.Action == store.ActionAdopted && change.KommunAppointmentID == 1 {
+			found = true
+			if change.RunID == "" {
+				t.Error("loggraden saknar run_id")
+			}
+			if change.Actor != "sync" {
+				t.Errorf("actor = %q, vill ha sync", change.Actor)
+			}
+		}
+	}
+
+	if !found {
+		t.Errorf("adoptionen loggades inte: %+v", db.changes)
+	}
+}
+
+// TestSettingsOverridePolicy kontrollerar att settings-tabellen styr policyn.
+func TestSettingsOverridePolicy(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+	db.settings["sync.days"] = "1"
+	db.settings["sync.organization_filter"] = "Sundsvalls Tennisklubb"
+
+	// En bokning som filtreras bort av inställningen.
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, start.Add(time.Hour), "Någon annan förening"),
+	}}
+
+	syncer := New(kommun, &fakeMatchi{}, db, Config{Days: 21, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if days := report.To.Sub(report.From).Hours() / 24; days != 1 {
+		t.Errorf("perioden är %.0f dygn, vill ha 1 (från settings)", days)
+	}
+
+	if report.Skipped != 1 {
+		t.Errorf("skipped = %d, vill ha 1 (organisationsfiltret från settings)", report.Skipped)
 	}
 }
