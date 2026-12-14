@@ -31,7 +31,7 @@ func TestSurveyBookingDetails(t *testing.T) {
 		t.Fatalf("BookingDetails: %v", err)
 	}
 
-	t.Logf("bokning=%s kund=%d typ=%s slot=%s", details.BookingID, details.CustomerID, details.Type, details.SlotID)
+	t.Logf("bokning=%s kund=%d typ=%s kommentar=%q slot=%s", details.BookingID, details.CustomerID, details.Type, details.Comment, details.SlotID)
 }
 
 // TestSurveyBookingForm dumpar formuläret för en bokning till /tmp/form.html.

@@ -116,6 +116,33 @@ patches:
         name: SYNC_DRY_RUN
         value: "true"
 - target:
+    kind: Deployment
+    name: go-api
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: SYNC_UPDATE_COMMENTS
+        value: "true"
+- target:
+    kind: CronJob
+    name: matchi-sync
+  patch: |-
+    - op: add
+      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+      value:
+        name: SYNC_UPDATE_COMMENTS
+        value: "true"
+- target:
+    kind: CronJob
+    name: matchi-verify
+  patch: |-
+    - op: add
+      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+      value:
+        name: SYNC_UPDATE_COMMENTS
+        value: "true"
+- target:
     kind: Namespace
   patch: |-
     - op: add
