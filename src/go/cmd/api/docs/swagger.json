@@ -119,6 +119,44 @@
                 }
             }
         },
+        "/changes": {
+            "get": {
+                "description": "Returnerar de senaste raderna ur ändringsloggen, nyast först.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "changes"
+                ],
+                "summary": "Lista ändringar",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 100,
+                        "description": "Antal rader (1-500)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/store.Change"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/conflicts": {
             "get": {
                 "description": "Returnerar de bokningar där kommunen behöver en tid som redan är bokad i MATCHi. Standard är de som väntar på godkännande.",
@@ -1239,6 +1277,65 @@
                 },
                 "updated_at": {
                     "description": "@Description\tTidpunkten när raden senast ändrades\n@Example\t\t2026-11-06T10:00:00Z",
+                    "type": "string"
+                }
+            }
+        },
+        "store.Change": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "@Description\tVad som hände\n@Example\t\tadopted",
+                    "type": "string"
+                },
+                "actor": {
+                    "description": "@Description\tVem som gjorde ändringen: sync, ui:\u003canvändare\u003e eller system\n@Example\t\tsync",
+                    "type": "string"
+                },
+                "after": {
+                    "description": "@Description\tVärdena efter ändringen",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "before": {
+                    "description": "@Description\tVärdena före ändringen",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "created_at": {
+                    "description": "@Description\tTidpunkten för ändringen\n@Example\t\t2026-12-14T18:00:00Z",
+                    "type": "string"
+                },
+                "detail": {
+                    "description": "@Description\tLäsbar förklaring\n@Example\t\tAdopterade personalens ströbokning",
+                    "type": "string"
+                },
+                "error": {
+                    "description": "@Description\tFel som uppstod",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "@Description\tLöpnummer\n@Example\t\t12",
+                    "type": "integer"
+                },
+                "kommun_appointment_id": {
+                    "description": "@Description\tId i det kommunala bokningssystemet\n@Example\t\t351930",
+                    "type": "integer"
+                },
+                "matchi_booking_id": {
+                    "description": "@Description\tMATCHis boknings-id\n@Example\t\t112291396",
+                    "type": "string"
+                },
+                "matchi_court_id": {
+                    "description": "@Description\tMATCHis id för banan eller salen\n@Example\t\t11344",
+                    "type": "integer"
+                },
+                "matchi_slot_id": {
+                    "description": "@Description\tMATCHis slot-id\n@Example\t\t4a66b2f0-3177-4c9c-a7a5-3a54e44a9737",
+                    "type": "string"
+                },
+                "run_id": {
+                    "description": "@Description\tId för synkkörningen som ändringen hör till\n@Example\t\ta3f1c2",
                     "type": "string"
                 }
             }

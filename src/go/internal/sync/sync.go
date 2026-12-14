@@ -621,14 +621,19 @@ func encodeIDs(ids []string) string {
 	return strings.Join(ids, ",")
 }
 
-// jsonOf kodar ett värde till JSON för loggen.
-func jsonOf(value any) json.RawMessage {
+// jsonOf gör om ett värde till en karta för loggen.
+func jsonOf(value any) map[string]any {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return nil
 	}
 
-	return encoded
+	result := map[string]any{}
+	if err := json.Unmarshal(encoded, &result); err != nil {
+		return nil
+	}
+
+	return result
 }
 
 // isOpenConflict avgör om en bokning redan väntar på en lösning för samma tid.

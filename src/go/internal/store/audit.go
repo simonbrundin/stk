@@ -64,10 +64,10 @@ type Change struct {
 	MatchiSlotID string `json:"matchi_slot_id,omitempty"`
 
 	// @Description	Värdena före ändringen
-	Before json.RawMessage `json:"before,omitempty"`
+	Before map[string]any `json:"before,omitempty"`
 
 	// @Description	Värdena efter ändringen
-	After json.RawMessage `json:"after,omitempty"`
+	After map[string]any `json:"after,omitempty"`
 
 	// @Description	Läsbar förklaring
 	// @Example		Adopterade personalens ströbokning
@@ -79,12 +79,21 @@ type Change struct {
 
 // LogChange skriver en rad i ändringsloggen.
 func (s *Store) LogChange(ctx context.Context, change Change) error {
-	_, err := s.db.ExecContext(ctx, `
+	before, err := marshalNullable(change.Before)
+	if err != nil {
+		return fmt.Errorf("store: koda before: %w", err)
+	}
+	after, err := marshalNullable(change.After)
+	if err != nil {
+		return fmt.Errorf("store: koda after: %w", err)
+	}
+
+	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO change_log (run_id, actor, action, kommun_appointment_id, matchi_court_id,
 		                        matchi_booking_id, matchi_slot_id, before, after, detail, error)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		change.RunID, change.Actor, change.Action, change.KommunAppointmentID, change.MatchiCourtID,
-		change.MatchiBookingID, change.MatchiSlotID, change.Before, change.After, change.Detail, change.Error)
+		change.MatchiBookingID, change.MatchiSlotID, before, after, change.Detail, change.Error)
 	if err != nil {
 		return fmt.Errorf("store: log change: %w", err)
 	}
@@ -111,16 +120,37 @@ func (s *Store) ListChanges(ctx context.Context, limit int) ([]Change, error) {
 
 	changes := []Change{}
 	for rows.Next() {
-		var change Change
+		var (
+			change Change
+			before []byte
+			after  []byte
+		)
+
 		if err := rows.Scan(
 			&change.ID, &change.CreatedAt, &change.RunID, &change.Actor, &change.Action,
 			&change.KommunAppointmentID, &change.MatchiCourtID, &change.MatchiBookingID,
-			&change.MatchiSlotID, &change.Before, &change.After, &change.Detail, &change.Error,
+			&change.MatchiSlotID, &before, &after, &change.Detail, &change.Error,
 		); err != nil {
 			return nil, fmt.Errorf("store: scan change: %w", err)
+		}
+
+		if len(before) > 0 {
+			_ = json.Unmarshal(before, &change.Before)
+		}
+		if len(after) > 0 {
+			_ = json.Unmarshal(after, &change.After)
 		}
 		changes = append(changes, change)
 	}
 
 	return changes, rows.Err()
+}
+
+// marshalNullable kodar ett värde till JSON, eller nil.
+func marshalNullable(value map[string]any) ([]byte, error) {
+	if value == nil {
+		return nil, nil
+	}
+
+	return json.Marshal(value)
 }

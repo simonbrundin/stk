@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -73,8 +72,8 @@ func (s *Store) UpsertSetting(ctx context.Context, key, value, actor string) err
 		return fmt.Errorf("store: upsert setting: %w", err)
 	}
 
-	before, _ := jsonValue(map[string]string{"value": previous})
-	after, _ := jsonValue(map[string]string{"value": value})
+	before := map[string]any{"value": previous}
+	after := map[string]any{"value": value}
 
 	return s.LogChange(ctx, Change{
 		Actor:  actor,
@@ -97,9 +96,4 @@ func (s *Store) settingValue(ctx context.Context, key string) (string, error) {
 	}
 
 	return value, nil
-}
-
-// jsonValue kodar ett värde till JSON.
-func jsonValue(value any) ([]byte, error) {
-	return json.Marshal(value)
 }
