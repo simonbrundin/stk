@@ -16,7 +16,7 @@ const maxSamples = 20
 
 // preflight beskriver vad en skarp körning skulle göra, utan att skriva
 // något i MATCHi eller databasen.
-func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, report *Report) {
+func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, report *Report) {
 	existing, err := s.store.FindBooking(ctx, appointment.ID, court.MatchiCourtID)
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte läsa bokning %d: %v", appointment.ID, err))
@@ -50,7 +50,7 @@ func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appoi
 
 	report.Conflicts++
 	if len(report.Samples) < maxSamples {
-		report.Samples = append(report.Samples, formatSample(appointment, court, start, end, occupiedSlots(schedule, court.MatchiCourtName, start, end)))
+		report.Samples = append(report.Samples, formatSample(court, start, end, occupiedSlots(schedule, court.MatchiCourtName, start, end)))
 	}
 }
 
@@ -70,7 +70,7 @@ func occupiedSlots(schedule *matchi.Schedule, court string, start, end time.Time
 }
 
 // formatSample beskriver en konflikt kort, så att rapporten går att läsa.
-func formatSample(appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, occupied []matchi.Slot) string {
+func formatSample(court store.CourtMapping, start, end time.Time, occupied []matchi.Slot) string {
 	titles := make([]string, 0, 3)
 	seen := map[string]bool{}
 

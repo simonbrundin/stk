@@ -322,7 +322,7 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 // alltid speglar det kommunala bokningssystemet.
 func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, report *Report) {
 	if s.config.Preflight {
-		s.preflight(ctx, appointment, court, start, end, courtNames, schedules, ranges, report)
+		s.preflight(ctx, appointment, court, start, end, schedules, ranges, report)
 		return
 	}
 
