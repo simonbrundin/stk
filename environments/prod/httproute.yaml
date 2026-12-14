@@ -2,17 +2,24 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: app
-  annotations:
-    external-dns.alpha.kubernetes.io/hostname: prflow.example.com.
 spec:
   parentRefs:
     - kind: Gateway
-      name: traefik-gateway
-      namespace: flux-system
+      name: simons-gateway
+      namespace: envoy
   hostnames:
-    - "prflow.example.com"
+    - "stk.simonbrundin.com"
   rules:
-    - backendRefs:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
         - kind: Service
           name: nuxt-app-service
           port: 80
+      # MATCHi-jämförelsen och bokningen kan ta uppemot en minut
+      # (schemasidorna är stora). Envoy Gateway:s default (15 s) kapar
+      # anropet innan nginx hinner svara.
+      timeouts:
+        request: 180s

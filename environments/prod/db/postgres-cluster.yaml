@@ -1,0 +1,39 @@
+# Produktionsdatabas. CloudNativePG skapar själv Secret
+# repo-template-db-app med bl.a. nyckeln `uri`, som både API:t
+# (DATABASE_URL) och AtlasSchema läser.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: repo-template-db
+spec:
+  instances: 1
+
+  postgresql:
+    parameters:
+      # WAL-en tar plats - inte datan. CNPG:s default (wal_keep_size 512MB,
+      # max_wal_size 1GB) fyller en liten volym. Samma värden som plan-db.
+      max_wal_size: "256MB"
+      min_wal_size: "64MB"
+      wal_keep_size: "128MB"
+      max_slot_wal_keep_size: "256MB"
+
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+      postInitSQL:
+        - "GRANT ALL ON SCHEMA public TO app"
+        - >-
+          ALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public
+          GRANT ALL ON TABLES TO app
+        - >-
+          ALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public
+          GRANT ALL ON SEQUENCES TO app
+
+  storage:
+    storageClass: cnpg
+    size: 2Gi
+    resizeInUseVolumes: true
+
+  monitoring:
+    enablePodMonitor: true

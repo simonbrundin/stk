@@ -1,13 +1,14 @@
 # DO NOT EDIT MANUALLY
-# Production requires the externally managed repo-template-db-app/uri Secret.
+# Produktionsdatabasen ligger i klustret (CloudNativePG). API:t och Atlas
+# läser anslutningssträngen ur Secret repo-template-db-app, som CNPG
+# skapar automatiskt ur klustret.
 
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-namespace: prod
-
 resources:
   - ../../base/db
+  - postgres-cluster.yaml
 
 # Keep development seed data out of production.
 patches:
