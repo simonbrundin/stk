@@ -13,5 +13,5 @@ INSERT INTO court_mappings (kommun_resource_id, kommun_resource_name, matchi_cou
     (635, 'Baldershallen Squashbana 3', 11595, '3. Squash'),
     (636, 'Baldershallen Squashbana 4', 11596, '4. Squash'),
     (637, 'Baldershallen Squashbana 5', 11598, '5. Squash'),
-    (751, 'Baldershallen Coworking-rum', 16157, 'Coworking (Endast klubben)')
+    (751, 'Baldershallen Coworking-rum', 16157, 'Coworking')
 ON CONFLICT (kommun_resource_id, matchi_court_id) DO NOTHING;

@@ -1697,3 +1697,43 @@ func TestSyncLeavesCommentAloneWhenItAlreadyMatches(t *testing.T) {
 		t.Errorf("kommentaren skrevs om: updated=%d comments=%v", report.Updated, matchiClient.comments)
 	}
 }
+
+// TestPreflightReportsUnknownCourtAsError ser till att ett felaktigt bannamn
+// i court_mappings blir ett fel - inte en konflikt.
+func TestPreflightReportsUnknownCourtAsError(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+	end := start.Add(90 * time.Minute)
+
+	// Schemat har "1. Idrottshall" men kopplingen säger något annat.
+	schedule := scheduleFor(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc),
+		[]string{"1. Idrottshall"}, nil)
+	matchiClient := &fakeMatchi{slots: schedule.Slots}
+
+	db := newFakeStore([]store.CourtMapping{{
+		KommunResourceID:   628,
+		KommunResourceName: "Baldershallen 1",
+		MatchiCourtID:      11344,
+		MatchiCourtName:    "Idrottshall 1",
+	}})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773, Preflight: true}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Conflicts != 0 {
+		t.Errorf("conflicts = %d, vill ha 0 (felet är ett bannamn, inte en konflikt)", report.Conflicts)
+	}
+
+	if len(report.Errors) == 0 {
+		t.Error("felaktigt bannamn ska rapporteras som fel")
+	}
+}

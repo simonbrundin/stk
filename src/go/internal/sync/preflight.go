@@ -35,6 +35,13 @@ func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appoi
 		return
 	}
 
+	// En bana som inte finns i MATCHis schema är ett konfigurationsfel
+	// (fel namn i court_mappings), inte en konflikt.
+	if !courtInSchedule(schedule, court.MatchiCourtName) {
+		report.Errors = append(report.Errors, fmt.Sprintf("banan %q finns inte i MATCHis schema - kontrollera court_mappings", court.MatchiCourtName))
+		return
+	}
+
 	if spansFree(schedule, court.MatchiCourtName, start, end) {
 		report.Created++
 		return
@@ -52,6 +59,17 @@ func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appoi
 	if len(report.Samples) < maxSamples {
 		report.Samples = append(report.Samples, formatSample(court, start, end, occupiedSlots(schedule, court.MatchiCourtName, start, end)))
 	}
+}
+
+// courtInSchedule avgör om banan finns i dygnsschemat.
+func courtInSchedule(schedule *matchi.Schedule, court string) bool {
+	for _, slot := range schedule.Slots {
+		if strings.EqualFold(slot.CourtName, court) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // occupiedSlots returnerar de bokade slotter som överlappar intervallet.
