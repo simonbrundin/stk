@@ -1386,6 +1386,10 @@ const docTemplate = `{
         "sync.Report": {
             "type": "object",
             "properties": {
+                "adopted": {
+                    "description": "@Description\tAntal bokningar som redan fanns i MATCHi med exakt rätt tid och därför adopterades\n@Example\t\t0",
+                    "type": "integer"
+                },
                 "conflicts": {
                     "description": "@Description\tAntal bokningar som inte kunde speglas i MATCHi för att tiden redan är bokad av någon annan\n@Example\t\t1",
                     "type": "integer"
@@ -1417,9 +1421,20 @@ const docTemplate = `{
                     "description": "@Description\tAntal bokningar i databasen som inte längre finns i det kommunala systemet\n@Example\t\t0",
                     "type": "integer"
                 },
+                "preflight": {
+                    "description": "@Description\tTrue om körningen bara beskriver vad som skulle göras\n@Example\t\tfalse",
+                    "type": "boolean"
+                },
                 "resolved_conflicts": {
                     "description": "@Description\tAntal konflikter som stängdes för att kommunbokningen försvunnit\n@Example\t\t0",
                     "type": "integer"
+                },
+                "samples": {
+                    "description": "@Description\tExempel på konflikter, för avstämning\n@Example\t\t[\"2026-12-14 17:00-18:30 1. Idrottshall: BAB ströbokning\"]",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "skipped": {
                     "description": "@Description\tAntal bokningar i det kommunala systemet som hoppades över\n@Example\t\t5",

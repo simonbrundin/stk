@@ -1349,3 +1349,94 @@ func TestSyncDoesNotAdoptWhenCoverageHasAGap(t *testing.T) {
 		t.Errorf("conflicts = %d, vill ha 1", report.Conflicts)
 	}
 }
+
+// TestPreflightDescribesWithoutWriting kontrollerar att förkontrollen
+// rapporterar vad som skulle hända utan att skriva något.
+func TestPreflightDescribesWithoutWriting(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+	end := start.Add(90 * time.Minute)
+
+	booked := []matchi.Slot{
+		{CourtName: "1. Idrottshall", SlotID: "slot-a", BookingID: "900", Title: "BAB ströbokning", Start: start, End: start.Add(30 * time.Minute)},
+		{CourtName: "1. Idrottshall", SlotID: "slot-b", BookingID: "901", Title: "BAB ströbokning", Start: start.Add(30 * time.Minute), End: start.Add(60 * time.Minute)},
+	}
+
+	schedule := &matchi.Schedule{Slots: booked}
+	matchiClient := &fakeMatchi{taken: &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: schedule}}
+	// Schemat som läses i förkontrollen innehåller bara de bokade halvtimmarna.
+	matchiClient.slots = booked
+
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773, Preflight: true}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !report.Preflight {
+		t.Error("rapporten ska markera förkontroll")
+	}
+
+	if report.Conflicts != 1 {
+		t.Errorf("conflicts = %d, vill ha 1", report.Conflicts)
+	}
+
+	if len(report.Samples) != 1 {
+		t.Fatalf("exempel = %d, vill ha 1", len(report.Samples))
+	}
+
+	if !strings.Contains(report.Samples[0], "1. Idrottshall") {
+		t.Errorf("exemplet saknar bana: %q", report.Samples[0])
+	}
+
+	if len(matchiClient.booked) != 0 {
+		t.Errorf("förkontrollen bokade %d gånger, vill ha 0", len(matchiClient.booked))
+	}
+
+	if booking, _ := db.FindBooking(context.Background(), 1, 11344); booking != nil {
+		t.Errorf("förkontrollen skrev en bokning: %+v", booking)
+	}
+
+	if conflict, _ := db.FindConflict(context.Background(), 1, 11344); conflict != nil {
+		t.Errorf("förkontrollen skrev en konflikt: %+v", conflict)
+	}
+}
+
+// TestPreflightCountsFreeAndAdopted kontrollerar sammanställningen.
+func TestPreflightCountsFreeAndAdopted(t *testing.T) {
+	loc := time.UTC
+	day := time.Date(2026, 11, 6, 0, 0, 0, 0, loc)
+	at := func(hour int) time.Time { return day.Add(time.Duration(hour) * time.Hour) }
+
+	// 09:00-10:00 är ledigt, 18:00-19:30 är bokat exakt som kommunen vill.
+	schedule := scheduleFor(day, []string{"1. Idrottshall"}, map[string][][2]int{
+		"1. Idrottshall": {{18 * 60, 19*60 + 30}},
+	})
+
+	matchiClient := &fakeMatchi{slots: schedule.Slots}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, at(9), at(10), "Sundsvalls Tennisklubb"),
+		testAppointment(2, 628, at(18), at(19).Add(30*time.Minute), "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773, Preflight: true}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Created != 1 || report.Adopted != 1 || report.Conflicts != 0 {
+		t.Errorf("created=%d adopted=%d conflicts=%d, vill ha 1/1/0",
+			report.Created, report.Adopted, report.Conflicts)
+	}
+}

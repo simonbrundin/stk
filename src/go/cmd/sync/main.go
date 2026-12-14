@@ -129,6 +129,7 @@ func run() error {
 		RemoveOrphans:      os.Getenv("SYNC_REMOVE_ORPHANS") == "true",
 		DryRun:             os.Getenv("SYNC_DRY_RUN") == "true",
 		VerifyAll:          os.Getenv("SYNC_VERIFY_ALL") == "true",
+		Preflight:          os.Getenv("SYNC_PREFLIGHT") == "true",
 		Notifier:           conflictNotifier(),
 	}, kommunClient.Location())
 

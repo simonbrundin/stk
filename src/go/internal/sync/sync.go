@@ -111,6 +111,10 @@ type Config struct {
 	// InvalidateCache tömmer eventuella cachar efter att MATCHi ändrats.
 	InvalidateCache func()
 
+	// Preflight beskriver vad en skarp körning skulle göra utan att skriva
+	// något i MATCHi eller databasen.
+	Preflight bool
+
 	// VerifyAll läser MATCHi-schemat även för bokningar som redan är synkade
 	// och oförändrade. Används av den dagliga avstämningen; den täta
 	// ändringsloopen hoppar över dem för att spara MATCHi-anrop.
@@ -202,6 +206,14 @@ type Report struct {
 	// @Example		0
 	Adopted int `json:"adopted"`
 
+	// @Description	True om körningen bara beskriver vad som skulle göras
+	// @Example		false
+	Preflight bool `json:"preflight"`
+
+	// @Description	Exempel på konflikter, för avstämning
+	// @Example		["2026-12-14 17:00-18:30 1. Idrottshall: BAB ströbokning"]
+	Samples []string `json:"samples,omitempty"`
+
 	// @Description	Antal konflikter som stängdes för att kommunbokningen försvunnit
 	// @Example		0
 	ResolvedConflicts int `json:"resolved_conflicts"`
@@ -234,7 +246,7 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 		return nil, err
 	}
 
-	report := &Report{From: from, To: to, DryRun: s.config.DryRun}
+	report := &Report{From: from, To: to, DryRun: s.config.DryRun, Preflight: s.config.Preflight}
 	filter, err := compileFilter(s.config.OrganizationFilter)
 	if err != nil {
 		return nil, err
@@ -269,6 +281,10 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 		}
 	}
 
+	if s.config.Preflight {
+		return report, nil
+	}
+
 	s.handleOrphans(ctx, seen, from, to, report)
 	s.closeStaleConflicts(ctx, seen, from, to, report)
 	s.retryNotifications(ctx, report)
@@ -282,6 +298,11 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 // tagits bort direkt i MATCHi flyttas eller bokas den om, så att MATCHi
 // alltid speglar det kommunala bokningssystemet.
 func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, report *Report) {
+	if s.config.Preflight {
+		s.preflight(ctx, appointment, court, start, end, courtNames, schedules, report)
+		return
+	}
+
 	existing, err := s.store.FindBooking(ctx, appointment.ID, court.MatchiCourtID)
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte läsa bokning %d: %v", appointment.ID, err))
