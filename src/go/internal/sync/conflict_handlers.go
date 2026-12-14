@@ -64,7 +64,7 @@ func ApproveConflict(syncer *Syncer) gin.HandlerFunc {
 		var req decisionRequest
 		_ = c.ShouldBindJSON(&req)
 
-		conflict, err := syncer.ApproveConflict(c.Request.Context(), id, req.ApprovedBy)
+		conflict, err := syncer.ApproveConflict(c.Request.Context(), id, actorFrom(c, req.ApprovedBy))
 		if err != nil {
 			writeConflictError(c, err)
 			return
@@ -96,7 +96,7 @@ func RejectConflict(syncer *Syncer) gin.HandlerFunc {
 		var req decisionRequest
 		_ = c.ShouldBindJSON(&req)
 
-		conflict, err := syncer.RejectConflict(c.Request.Context(), id, req.ApprovedBy)
+		conflict, err := syncer.RejectConflict(c.Request.Context(), id, actorFrom(c, req.ApprovedBy))
 		if err != nil {
 			writeConflictError(c, err)
 			return

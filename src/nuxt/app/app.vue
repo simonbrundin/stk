@@ -6,6 +6,7 @@
       <NuxtLink to="/bookings">Bokningar</NuxtLink>
       <NuxtLink to="/konflikter">Konflikter</NuxtLink>
       <NuxtLink to="/installningar">Inställningar</NuxtLink>
+      <NuxtLink to="/historik">Historik</NuxtLink>
       <NuxtLink to="/lunch">Lunch</NuxtLink>
     </nav>
     <NuxtPage />

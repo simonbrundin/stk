@@ -224,6 +224,18 @@ func (f *fakeStore) ListSettingRows(context.Context) ([]store.SettingRow, error)
 	return rows, nil
 }
 
+func (f *fakeStore) ListChanges(_ context.Context, limit int) ([]store.Change, error) {
+	changes := append([]store.Change(nil), f.changes...)
+	for i, j := 0, len(changes)-1; i < j; i, j = i+1, j-1 {
+		changes[i], changes[j] = changes[j], changes[i]
+	}
+	if limit > 0 && len(changes) > limit {
+		changes = changes[:limit]
+	}
+
+	return changes, nil
+}
+
 func (f *fakeStore) UpsertSetting(_ context.Context, key, value, actor string) error {
 	f.settings[key] = value
 

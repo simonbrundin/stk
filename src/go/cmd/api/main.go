@@ -261,6 +261,7 @@ func main() {
 
 		// Konflikter: kommunens tid är upptagen i MATCHi. Kommunen har förtur,
 		// men medlemmen flyttas bara efter att en anställd godkänt förslaget.
+		r.GET("/changes", sync.ListChanges(bookingStore))
 		r.GET("/settings", sync.ListSettings(bookingStore))
 		r.PUT("/settings/:key", sync.UpdateSetting(bookingStore))
 

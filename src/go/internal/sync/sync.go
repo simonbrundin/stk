@@ -90,6 +90,7 @@ type Store interface {
 	GetSettings(ctx context.Context) (map[string]string, error)
 	ListSettingRows(ctx context.Context) ([]store.SettingRow, error)
 	UpsertSetting(ctx context.Context, key, value, actor string) error
+	ListChanges(ctx context.Context, limit int) ([]store.Change, error)
 }
 
 // Notifier meddelar personalen när en ny konflikt har upptäckts.

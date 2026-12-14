@@ -135,7 +135,7 @@ func UpdateSetting(db Store) gin.HandlerFunc {
 			return
 		}
 
-		if err := db.UpsertSetting(c.Request.Context(), key, value, req.UpdatedBy); err != nil {
+		if err := db.UpsertSetting(c.Request.Context(), key, value, actorFrom(c, req.UpdatedBy)); err != nil {
 			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: err.Error()})
 			return
 		}
