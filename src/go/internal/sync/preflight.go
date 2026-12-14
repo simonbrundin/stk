@@ -35,41 +35,27 @@ func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appoi
 		return
 	}
 
-	state, occupied := classifyRange(schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName])
-
-	switch state {
-	case rangeFree:
+	if spansFree(schedule, court.MatchiCourtName, start, end) {
 		report.Created++
-	case rangeAdopted:
+		return
+	}
+
+	if _, ok := s.adoptable(ctx, schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName]); ok {
 		report.Adopted++
 		if existing != nil && existing.Status == StatusConflict {
 			report.ResolvedConflicts++
 		}
-	case rangeOccupied:
-		report.Conflicts++
-		if len(report.Samples) < maxSamples {
-			report.Samples = append(report.Samples, formatSample(appointment, court, start, end, occupied))
-		}
+		return
+	}
+
+	report.Conflicts++
+	if len(report.Samples) < maxSamples {
+		report.Samples = append(report.Samples, formatSample(appointment, court, start, end, occupiedSlots(schedule, court.MatchiCourtName, start, end)))
 	}
 }
 
-// Vilka tillstånd en kommunbokning kan ha i MATCHi.
-const (
-	rangeFree     = "free"
-	rangeAdopted  = "adopted"
-	rangeOccupied = "occupied"
-)
-
-// classifyRange avgör vad som skulle hända med tiden i MATCHi.
-func classifyRange(schedule *matchi.Schedule, court string, start, end time.Time, kommun []timeRange) (string, []matchi.Slot) {
-	if spansFree(schedule, court, start, end) {
-		return rangeFree, nil
-	}
-
-	if _, ok := matchingBookedSlot(schedule, court, start, end, kommun); ok {
-		return rangeAdopted, nil
-	}
-
+// occupiedSlots returnerar de bokade slotter som överlappar intervallet.
+func occupiedSlots(schedule *matchi.Schedule, court string, start, end time.Time) []matchi.Slot {
 	occupied := make([]matchi.Slot, 0)
 	for _, slot := range schedule.Slots {
 		if slot.Free || !strings.EqualFold(slot.CourtName, court) {
@@ -80,7 +66,7 @@ func classifyRange(schedule *matchi.Schedule, court string, start, end time.Time
 		}
 	}
 
-	return rangeOccupied, occupied
+	return occupied
 }
 
 // formatSample beskriver en konflikt kort, så att rapporten går att läsa.

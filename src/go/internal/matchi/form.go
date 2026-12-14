@@ -110,5 +110,11 @@ func errorMessage(body string) string {
 	message := tagPattern.ReplaceAllString(matches[1], " ")
 	message = strings.Join(strings.Fields(message), " ")
 
+	// MATCHis sidor innehåller tomma felbehållare (bara en stäng-kryss), som
+	// annars ser ut som ett felmeddelande.
+	if message == "" || message == "×" || message == "x" {
+		return ""
+	}
+
 	return strings.TrimSpace(message)
 }

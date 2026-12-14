@@ -14,6 +14,7 @@ import (
 	"log"
 	"regexp"
 	"strings"
+	stdsync "sync"
 	"time"
 
 	"github.com/simonbrundin/stk/internal/actorsmartbook"
@@ -35,6 +36,11 @@ const DefaultLocationName = "Europe/Stockholm"
 // ("Kommunbokning"), medan de bokningar som görs manuellt ska hamna på den
 // medlemskund som står för bokningen.
 const DefaultLinkCustomerID int64 = 7067
+
+// DefaultStaffCustomerID är MATCHis kund för personalens egna bokningar
+// ("BAB ströbokning"). Den används för att känna igen bokningar som redan är
+// kommunens, även när personalen bokat dem med andra tider.
+const DefaultStaffCustomerID int64 = 4129789
 
 // StatusConflict markerar en bokning som inte kunde speglas i MATCHi för att
 // tiden redan är bokad av någon annan. Bokningen väntar på att en anställd
@@ -111,6 +117,11 @@ type Config struct {
 	// InvalidateCache tömmer eventuella cachar efter att MATCHi ändrats.
 	InvalidateCache func()
 
+	// StaffCustomerID är MATCHis kund-id för personalens egna bokningar
+	// ("BAB ströbokning"). Bokningar på den kunden adopteras även när
+	// blocket sträcker sig utanför kommunens tid.
+	StaffCustomerID int64
+
 	// Preflight beskriver vad en skarp körning skulle göra utan att skriva
 	// något i MATCHi eller databasen.
 	Preflight bool
@@ -134,6 +145,9 @@ type Syncer struct {
 	config          Config
 	loc             *time.Location
 	invalidateCache func()
+
+	detailsMu stdsync.Mutex
+	customers map[string]int64
 }
 
 // DefaultLocation är tidszonen anläggningarna ligger i.
@@ -154,11 +168,15 @@ func New(kommun KommunClient, matchiClient MatchiClient, store Store, config Con
 	if config.LinkCustomerID <= 0 {
 		config.LinkCustomerID = DefaultLinkCustomerID
 	}
+	if config.StaffCustomerID <= 0 {
+		config.StaffCustomerID = DefaultStaffCustomerID
+	}
 	if loc == nil {
 		loc = DefaultLocation()
 	}
 
 	return &Syncer{
+		customers:       map[string]int64{},
 		kommun:          kommun,
 		matchiClient:    matchiClient,
 		store:           store,
@@ -251,6 +269,10 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	s.detailsMu.Lock()
+	s.customers = map[string]int64{}
+	s.detailsMu.Unlock()
 
 	seen := map[int64]bool{}
 	courtNames := mappingCourtNames(mappings)
@@ -524,7 +546,7 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 			// Personalen kan redan ha lagt in kommunens bokning för hand.
 			// Täcker den kommunens tid exakt är det samma bokning - då
 			// adopteras den i stället för att bli en konflikt.
-			if slot, ok := matchingBookedSlot(taken.Schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName]); ok {
+			if slot, ok := s.adoptable(ctx, taken.Schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName]); ok {
 				s.saveBooking(ctx, appointment, court, slot, start, end, report)
 				s.resolveOpenConflict(ctx, appointment, court)
 				report.Adopted++
@@ -598,7 +620,7 @@ func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmar
 		return false
 	}
 
-	matched, ok := matchingBookedSlot(schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName])
+	matched, ok := s.adoptable(ctx, schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName])
 	if !ok {
 		return false
 	}
@@ -608,6 +630,92 @@ func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmar
 	report.Adopted++
 
 	return true
+}
+
+// bookingCustomer läser vilken kund en bokning tillhör, med cache per körning.
+func (s *Syncer) bookingCustomer(ctx context.Context, slotID string) (int64, bool) {
+	s.detailsMu.Lock()
+	customer, ok := s.customers[slotID]
+	s.detailsMu.Unlock()
+
+	if ok {
+		return customer, customer != 0
+	}
+
+	details, err := s.matchiClient.BookingDetails(ctx, slotID)
+	if err != nil {
+		return 0, false
+	}
+
+	s.detailsMu.Lock()
+	s.customers[slotID] = details.CustomerID
+	s.detailsMu.Unlock()
+
+	return details.CustomerID, details.CustomerID != 0
+}
+
+// adoptable avgör om tiden redan är kommunens: först genom att blocket
+// ligger inom kommunens tid, sedan genom att det ligger på personalens kund.
+func (s *Syncer) adoptable(ctx context.Context, schedule *matchi.Schedule, court string, start, end time.Time, kommun []timeRange) (matchi.Slot, bool) {
+	if matched, ok := matchingBookedSlot(schedule, court, start, end, kommun); ok {
+		return matched, true
+	}
+
+	return s.adoptByCustomer(ctx, schedule, court, start, end)
+}
+
+// adoptByCustomer adopterar ett block som ligger på personalens kund.
+//
+// Personalens "ströbokningar" kan sträcka sig utanför kommunens tid (t.ex.
+// en blockerad halvtimme efter). Ligger bokningen på personalens kund är det
+// ändå kommunens bokning, och då adopteras bara kommunens halvtimmar.
+func (s *Syncer) adoptByCustomer(ctx context.Context, schedule *matchi.Schedule, court string, start, end time.Time) (matchi.Slot, bool) {
+	if s.config.StaffCustomerID <= 0 {
+		return matchi.Slot{}, false
+	}
+
+	slots := make([]matchi.Slot, 0)
+	for _, slot := range schedule.Slots {
+		if slot.Free || !strings.EqualFold(slot.CourtName, court) {
+			continue
+		}
+		if overlapsRange(slot.Start, slot.End, start, end) {
+			slots = append(slots, slot)
+		}
+	}
+
+	if len(slots) == 0 {
+		return matchi.Slot{}, false
+	}
+
+	// Första och sista slotten måste tillhöra personalens kund.
+	first, ok := s.bookingCustomer(ctx, slots[0].SlotID)
+	if !ok || first != s.config.StaffCustomerID {
+		return matchi.Slot{}, false
+	}
+
+	last, ok := s.bookingCustomer(ctx, slots[len(slots)-1].SlotID)
+	if !ok || last != s.config.StaffCustomerID {
+		return matchi.Slot{}, false
+	}
+
+	slotIDs := make([]string, 0, len(slots))
+	bookingIDs := make([]string, 0, len(slots))
+	for _, slot := range slots {
+		slotIDs = append(slotIDs, slot.SlotID)
+		if slot.BookingID != "" && (len(bookingIDs) == 0 || bookingIDs[len(bookingIDs)-1] != slot.BookingID) {
+			bookingIDs = append(bookingIDs, slot.BookingID)
+		}
+	}
+
+	return matchi.Slot{
+		CourtName: slots[0].CourtName,
+		SlotID:    strings.Join(slotIDs, ","),
+		BookingID: strings.Join(bookingIDs, ","),
+		Title:     slots[0].Title,
+		Start:     start,
+		End:       end,
+	}, true
 }
 
 // matchingBookedSlot hittar en sammanhängande bokning i MATCHi som täcker

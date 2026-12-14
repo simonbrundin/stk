@@ -839,7 +839,7 @@ func TestSyncCreatesConflictWithRecommendation(t *testing.T) {
 
 	matchiClient := &fakeMatchi{
 		slots:            memberSlots,
-		memberCustomerID: 4129789,
+		memberCustomerID: 777777, // en medlem, inte personalens kund
 		taken: &matchi.ErrSlotTaken{
 			CourtName: "1. Idrottshall",
 			Slots:     memberSlots,
@@ -882,8 +882,8 @@ func TestSyncCreatesConflictWithRecommendation(t *testing.T) {
 		t.Errorf("medlemmens slotter = %d, vill ha 4 (18:00-20:00)", len(conflict.MemberSlotIDs))
 	}
 
-	if conflict.MemberCustomerID != 4129789 {
-		t.Errorf("kund-id = %d, vill ha 4129789", conflict.MemberCustomerID)
+	if conflict.MemberCustomerID != 777777 {
+		t.Errorf("kund-id = %d, vill ha 777777", conflict.MemberCustomerID)
 	}
 
 	rec := conflict.Recommendation
@@ -1542,5 +1542,59 @@ func TestSyncConflictsWhenBlockExtendsBeyondKommunTime(t *testing.T) {
 
 	if report.Conflicts != 1 {
 		t.Errorf("conflicts = %d, vill ha 1", report.Conflicts)
+	}
+}
+
+// TestSyncAdoptsStaffBookingThatExtendsBeyondKommunTime täcker personalens
+// block som sträcker sig utanför kommunens tid: ligger det på personalens
+// kund är det ändå kommunens bokning.
+func TestSyncAdoptsStaffBookingThatExtendsBeyondKommunTime(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	at := func(hour, minute int) time.Time {
+		return day.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
+	}
+
+	// MATCHi har 18:00-20:00, kommunen vill 18:00-19:30.
+	schedule := scheduleFor(day, []string{"1. Idrottshall"}, map[string][][2]int{
+		"1. Idrottshall": {{18 * 60, 20 * 60}},
+	})
+	booked := bookedSlots(schedule, "1. Idrottshall")
+
+	matchiClient := &fakeMatchi{
+		slots:            schedule.Slots,
+		memberCustomerID: DefaultStaffCustomerID,
+		taken:            &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: schedule},
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, at(18, 0), at(19, 30), "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Adopted != 1 {
+		t.Errorf("adopted = %d, vill ha 1 (personalkundens block)", report.Adopted)
+	}
+
+	if report.Conflicts != 0 {
+		t.Errorf("conflicts = %d, vill ha 0", report.Conflicts)
+	}
+
+	booking, err := db.FindBooking(context.Background(), 1, 11344)
+	if err != nil || booking == nil {
+		t.Fatalf("bokningen sparades inte: %v", err)
+	}
+
+	// Bara kommunens tre halvtimmar kopplas, inte blockets sista.
+	if len(strings.Split(booking.MatchiSlotID, ",")) != 3 {
+		t.Errorf("slotter = %q, vill ha 3", booking.MatchiSlotID)
 	}
 }

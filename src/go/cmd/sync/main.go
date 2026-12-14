@@ -130,6 +130,7 @@ func run() error {
 		DryRun:             os.Getenv("SYNC_DRY_RUN") == "true",
 		VerifyAll:          os.Getenv("SYNC_VERIFY_ALL") == "true",
 		Preflight:          os.Getenv("SYNC_PREFLIGHT") == "true",
+		StaffCustomerID:    int64(envInt("MATCHI_STAFF_CUSTOMER_ID", int(sync.DefaultStaffCustomerID))),
 		Notifier:           conflictNotifier(),
 	}, kommunClient.Location())
 
