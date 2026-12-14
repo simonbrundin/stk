@@ -484,6 +484,13 @@ func (s *Syncer) fetchAppointments(ctx context.Context, from, to time.Time) ([]a
 	return appointments, nil
 }
 
+// maxCachedSchedules är hur många dygnsscheman som hålls i minnet samtidigt.
+//
+// En dag är ~1400 slotter, så en sexmånaderskörning (183 dygn) blir för stor
+// att cacha allt - då dödas podden av OOM. Bokningarna kommer i datumordning,
+// så en liten cache räcker.
+const maxCachedSchedules = 8
+
 // schedule läser dygnsschemat en gång per dag och körning.
 //
 // Avstämningen läser flera månader, och en dag kan innehålla många bokningar.
@@ -497,6 +504,13 @@ func (s *Syncer) schedule(ctx context.Context, schedules map[string]*matchi.Sche
 	schedule, err := s.matchiClient.Schedule(ctx, day)
 	if err != nil {
 		return nil, err
+	}
+
+	// Släpp gamla dygn så att minnet inte växer med fönstret.
+	if len(schedules) >= maxCachedSchedules {
+		for old := range schedules {
+			delete(schedules, old)
+		}
 	}
 
 	schedules[key] = schedule
