@@ -60,6 +60,12 @@ func settingsRegistry() []SettingDefinition {
 			Description: "Hur många dygn ändringsloopen speglar",
 		},
 		{
+			Key:         "verify.days",
+			Default:     strconv.Itoa(DefaultVerifyDays),
+			Type:        "int",
+			Description: "Hur många dygn den dagliga avstämningen täcker",
+		},
+		{
 			Key:         "sync.remove_orphans",
 			Default:     "false",
 			Type:        "bool",
@@ -216,8 +222,8 @@ func validateSetting(definition SettingDefinition, value string) (string, error)
 		if err != nil {
 			return "", fmt.Errorf("%s måste vara ett heltal", definition.Key)
 		}
-		if definition.Key == "sync.days" && (parsed < 1 || parsed > 183) {
-			return "", fmt.Errorf("sync.days måste vara mellan 1 och 183")
+		if (definition.Key == "sync.days" || definition.Key == "verify.days") && (parsed < 1 || parsed > 183) {
+			return "", fmt.Errorf("%s måste vara mellan 1 och 183", definition.Key)
 		}
 		if parsed <= 0 {
 			return "", fmt.Errorf("%s måste vara större än 0", definition.Key)

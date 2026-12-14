@@ -1207,6 +1207,7 @@ läses en gång per synkkörning och **varje ändring loggas** i `change_log`.
 | ------ | -------- | --------- |
 | `sync.organization_filter` | tomt | regex för vilka organisationer som speglas |
 | `sync.days` | `21` | hur många dygn ändringsloopen speglar |
+| `verify.days` | `183` | hur många dygn den dagliga avstämningen täcker |
 | `sync.remove_orphans` | `false` | avboka bokningar som försvunnit ur kommunen |
 | `sync.update_comments` | `false` | spegla kommunens beskrivning till MATCHis kommentar |
 | `matchi.staff_customer_id` | `4129789` | personalens kund ("BAB ströbokning") |

@@ -75,3 +75,24 @@ func TestUnknownSettingRejected(t *testing.T) {
 		t.Error("okänd inställning hittades")
 	}
 }
+
+func TestVerifyDaysIsSeparateSetting(t *testing.T) {
+	base := Config{Days: 21, VerifyAll: true}
+	config := applyPolicy(base, map[string]string{
+		"sync.days":   "7",
+		"verify.days": "183",
+	})
+
+	if config.Days != 183 {
+		t.Errorf("days = %d, vill ha 183 (verify.days)", config.Days)
+	}
+
+	loop := applyPolicy(Config{Days: 21}, map[string]string{
+		"sync.days":   "7",
+		"verify.days": "183",
+	})
+
+	if loop.Days != 7 {
+		t.Errorf("loop.days = %d, vill ha 7 (sync.days)", loop.Days)
+	}
+}

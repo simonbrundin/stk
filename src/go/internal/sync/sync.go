@@ -30,6 +30,9 @@ import (
 // DefaultDays är hur många dagar som synkroniseras som standard.
 const DefaultDays = 21
 
+// DefaultVerifyDays är hur många dagar den dagliga avstämningen täcker.
+const DefaultVerifyDays = 183
+
 // DefaultLocationName är tidszonen anläggningarna ligger i.
 const DefaultLocationName = "Europe/Stockholm"
 
@@ -584,7 +587,13 @@ func applyPolicy(config Config, settings map[string]string) Config {
 	if value := strings.TrimSpace(settings["sync.organization_filter"]); value != "" {
 		config.OrganizationFilter = value
 	}
-	if value := strings.TrimSpace(settings["sync.days"]); value != "" {
+	// Ändringsloopen och den dagliga avstämningen har egna fönster: loopen
+	// ska vara kort och billig, avstämningen lång och grundlig.
+	daysKey := "sync.days"
+	if config.VerifyAll {
+		daysKey = "verify.days"
+	}
+	if value := strings.TrimSpace(settings[daysKey]); value != "" {
 		if days, err := strconv.Atoi(value); err == nil && days > 0 {
 			config.Days = days
 		}
