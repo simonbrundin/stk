@@ -62,6 +62,8 @@ spec:
                   optional: true
             - name: MAIL_FROM
               value: "Baldershallen <simon@simonbrundin.com>"
+            - name: MAIL_ENABLED
+              value: "false"
             - name: MAIL_TO
               value: "info@baldershallen.se"
             - name: MAIL_REPLY_TO

@@ -80,6 +80,12 @@ func withHost(specJSON []byte, host string) ([]byte, error) {
 // Noll returneras när SMTP inte är konfigurerat, så att API:t kan köras utan
 // mejl i utvecklingsmiljöer.
 func conflictNotifier() sync.Notifier {
+	// Mejlen är opt-in: de skickas bara när MAIL_ENABLED=true, så att
+	// konfliktdetekteringen kan verifieras utan att personalen får post.
+	if os.Getenv("MAIL_ENABLED") != "true" {
+		return nil
+	}
+
 	m := mailer.New(mailer.Config{
 		Addr:        os.Getenv("MAIL_SMTP_ADDR"),
 		Username:    os.Getenv("MAIL_USERNAME"),

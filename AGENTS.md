@@ -689,6 +689,7 @@ samma dygn.
 | Färg | Betyder |
 | ---- | ------- |
 | Grön | Kommunbokning som är speglad i MATCHi (`bookings.status = synced`) |
+| Gul (streckad) | Kommunbokning som ännu **inte** är bokad i MATCHi |
 | Grå | Medlemsbokning - etiketten är kundens namn |
 | Röd | Konflikt: medlemmens bokning ligger i vägen för en kommunbokning |
 | Vit | Ledig tid |
@@ -696,7 +697,9 @@ samma dygn.
 Etiketten visar **bara kundens namn** - tiden syns på tidsaxeln och i
 verktygstipset. Ett klick på ett block öppnar en detaljvy med bana, tid, typ,
 MATCHi-boknings-id, kommunens beskrivning och aktivitet. Escape eller klick
-utanför stänger vyn.
+utanför stänger vyn. Detaljvyn för en gul kommunbokning har knappen
+**"Boka i MATCHi"**; bara kommunbokningar med en koppling i `court_mappings`,
+som ligger i framtiden och som inte har en konflikt kan bokas därifrån.
 
 Kommunbokningarna kopplas till schemat på två sätt:
 
@@ -709,8 +712,20 @@ Kommunbokningarna kopplas till schemat på två sätt:
 Konflikter matchas mot `conflicts.member_booking_id`, eftersom en konflikt
 inte har något `matchi_booking_id` (ingenting bokades).
 
-Under schemat listas de kommunbokningar i dygnet som **inte** täcks av någon
-bokad tid i schemat, med knappen "Boka i MATCHi".
+Bannamnen jämförs normaliserade (`courtKey`): utan skiftläge, extra blanksteg
+och en avslutande parentes. MATCHi kallar t.ex. sin sal för `Coworking` medan
+kopplingen säger `Coworking (Endast klubben)`, och utan normaliseringen skulle
+de bokningarna aldrig matchas mot schemat.
+
+En kommunbokning räknas som **bokad** om `bookings` har en `synced`-rad för
+den vars `matchi_booking_id` finns i dygnets schema, eller om en bokad tid på
+den mappade banan överlappar den. Det är samma test som avgör om blocket blir
+grönt eller gult, så dagsvyn och schemat kan inte säga olika saker.
+
+Kommunbokningar som **inte** är bokade i MATCHi ritas som **gula, streckade
+block** på sin banas rad i schemat (och på en egen rad när resursen saknar
+koppling i `court_mappings`). Det finns alltså ingen lista under schemat -
+allt syns i dagsvyn.
 
 > **Perioden:** kommunens API kräver `to > from`, så dygnet hämtas som
 > `[datum 00:00, nästa dygn 00:00)`. Ett anrop med `from == to` ger HTTP 400.
