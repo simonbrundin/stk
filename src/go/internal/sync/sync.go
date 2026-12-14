@@ -296,6 +296,12 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 	// En olöst konflikt läses inte om mot MATCHi så länge tiden är oförändrad.
 	// Den ligger kvar i kön till dess att en anställd godkänner en lösning.
 	if isOpenConflict(existing, start, end) {
+		// Personalen kan ha lagt in bokningen för hand efter att konflikten
+		// skapades - då adopteras den och ärendet stängs.
+		if s.adoptMatchingBooking(ctx, appointment, court, start, end, schedules, report) {
+			return
+		}
+
 		report.Conflicts++
 		return
 	}
@@ -485,6 +491,38 @@ func (s *Syncer) saveBooking(ctx context.Context, appointment actorsmartbook.App
 	}); err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte spara bokning %d: %v", appointment.ID, err))
 	}
+}
+
+// adoptMatchingBooking adopterar en bokning som redan täcker kommunens tid.
+//
+// Returnerar true när en matchande bokning hittades och sparades.
+func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, schedules map[string]*matchi.Schedule, report *Report) bool {
+	schedule, err := s.schedule(ctx, schedules, start)
+	if err != nil {
+		return false
+	}
+
+	taken := &matchi.ErrSlotTaken{CourtName: court.MatchiCourtName, Schedule: schedule}
+	for _, slot := range schedule.Slots {
+		if slot.Free || !strings.EqualFold(slot.CourtName, court.MatchiCourtName) {
+			continue
+		}
+		if !overlapsRange(slot.Start, slot.End, start, end) {
+			continue
+		}
+		taken.Slots = append(taken.Slots, slot)
+	}
+
+	matched, ok := matchingBookedSlot(taken, court.MatchiCourtName, start, end)
+	if !ok {
+		return false
+	}
+
+	s.saveBooking(ctx, appointment, court, matched, start, end, report)
+	s.resolveOpenConflict(ctx, appointment, court)
+	report.Adopted++
+
+	return true
 }
 
 // matchingBookedSlot hittar en bokning i MATCHi som täcker kommunens tid

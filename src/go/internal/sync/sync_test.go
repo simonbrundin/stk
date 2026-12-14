@@ -413,8 +413,8 @@ func TestSyncDoesNotRetryOpenConflict(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	// Andra körningen ska varken läsa schemat eller försöka boka om, så länge
-	// kommunens tid är oförändrad.
+	// Andra körningen ska inte försöka boka om, men läser schemat en gång för
+	// att se om personalen lagt in bokningen för hand.
 	matchiClient.scheduleCalls = 0
 	matchiClient.booked = nil
 
@@ -427,8 +427,8 @@ func TestSyncDoesNotRetryOpenConflict(t *testing.T) {
 		t.Errorf("conflicts = %d, vill ha 1", report.Conflicts)
 	}
 
-	if matchiClient.scheduleCalls != 0 {
-		t.Errorf("schemat lästes %d gånger, vill ha 0", matchiClient.scheduleCalls)
+	if matchiClient.scheduleCalls > 1 {
+		t.Errorf("schemat lästes %d gånger, vill ha högst 1", matchiClient.scheduleCalls)
 	}
 
 	if len(matchiClient.booked) != 0 {
