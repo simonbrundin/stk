@@ -1,0 +1,8 @@
+# Yamllint-konfiguration.
+#
+# Swagger-specen genereras av swag och har långa rader per design - den
+# granskas inte som handskriven YAML.
+extends: default
+
+ignore: |
+  src/go/cmd/api/docs/
