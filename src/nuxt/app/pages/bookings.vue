@@ -677,9 +677,9 @@ async function load(): Promise<void> {
   try {
     const [schedule, appointmentResponse] = await Promise.all([
       fetchMatchiSlots(date.value),
-      // API:t kräver att perioden är längre än noll, så dygnet hämtas som
-      // [datum 00:00, nästa dygn 00:00).
-      fetchAppointments(date.value, addDays(date.value, 1)),
+      // Klienten skickar periodens sista dag som dagen efter (API:t är
+      // exklusivt), så bara dygnets datum skickas in.
+      fetchAppointments(date.value, date.value),
     ])
 
     slots.value = schedule.slots
