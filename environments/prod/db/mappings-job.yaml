@@ -33,7 +33,8 @@ spec:
             - |
               set -eu
               until psql "$DATABASE_URL" -qtAc \
-                    "select to_regclass('public.court_mappings')" | grep -q court_mappings; do
+                    "select to_regclass('public.court_mappings')" \
+                    | grep -q court_mappings; do
                 echo "väntar på att Atlas ska skapa schemat..."
                 sleep 5
               done
