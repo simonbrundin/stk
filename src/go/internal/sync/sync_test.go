@@ -215,6 +215,21 @@ func (f *fakeStore) GetSettings(context.Context) (map[string]string, error) {
 	return f.settings, nil
 }
 
+func (f *fakeStore) ListSettingRows(context.Context) ([]store.SettingRow, error) {
+	rows := []store.SettingRow{}
+	for key, value := range f.settings {
+		rows = append(rows, store.SettingRow{Key: key, Value: value, UpdatedBy: "test"})
+	}
+
+	return rows, nil
+}
+
+func (f *fakeStore) UpsertSetting(_ context.Context, key, value, actor string) error {
+	f.settings[key] = value
+
+	return f.LogChange(context.Background(), store.Change{Actor: actor, Action: store.ActionSettingChanged, Detail: key})
+}
+
 func (f *fakeStore) LogChange(_ context.Context, change store.Change) error {
 	f.changes = append(f.changes, change)
 

@@ -1,0 +1,372 @@
+<script setup lang="ts">
+import { fetchSettings, updateSetting } from '~/composables/useSettings'
+import type { Setting } from '~/composables/useSettings'
+
+/**
+ * Inställningar: affärspolicy som kan ändras utan deploy.
+ *
+ * Standardvärdena finns i koden. Bara ändrade värden sparas, och varje
+ * ändring loggas i ändringsloggen.
+ */
+
+const settings = ref<Setting[]>([])
+const loading = ref(false)
+const error = ref<string | null>(null)
+
+/** Namnet som sparas på ändringen. */
+const updatedBy = ref('')
+
+/** Redigerade värden per nyckel. */
+const draft = ref<Map<string, string>>(new Map())
+
+/** Nycklar som sparas just nu. */
+const saving = ref<Set<string>>(new Set())
+
+/** Kvittenser per nyckel. */
+const messages = ref<Map<string, string>>(new Map())
+
+const dateFormatter = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Stockholm',
+  dateStyle: 'short',
+  timeStyle: 'short',
+})
+
+function formatWhen(value?: string): string {
+  return value ? dateFormatter.format(new Date(value)) : ''
+}
+
+function valueOf(setting: Setting): string {
+  return draft.value.get(setting.key) ?? setting.value
+}
+
+function setValue(setting: Setting, value: string): void {
+  const updated = new Map(draft.value)
+  updated.set(setting.key, value)
+  draft.value = updated
+}
+
+function isDirty(setting: Setting): boolean {
+  return valueOf(setting) !== setting.value
+}
+
+function isSaving(setting: Setting): boolean {
+  return saving.value.has(setting.key)
+}
+
+function messageFor(setting: Setting): string | undefined {
+  return messages.value.get(setting.key)
+}
+
+function isDefault(setting: Setting): boolean {
+  return setting.updated_at === undefined
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = null
+
+  try {
+    settings.value = await fetchSettings()
+    draft.value = new Map()
+  } catch (cause: unknown) {
+    error.value = messageFrom(cause, 'Kunde inte hämta inställningarna.')
+    settings.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function save(setting: Setting): Promise<void> {
+  saving.value = new Set(saving.value).add(setting.key)
+  setMessage(setting.key, '')
+
+  try {
+    const updated = await updateSetting(setting.key, valueOf(setting), updatedBy.value)
+
+    settings.value = settings.value.map((entry) => (entry.key === updated.key ? updated : entry))
+
+    const cleared = new Map(draft.value)
+    cleared.delete(setting.key)
+    draft.value = cleared
+
+    setMessage(setting.key, 'Sparat.')
+  } catch (cause: unknown) {
+    setMessage(setting.key, messageFrom(cause, 'Kunde inte spara.'))
+  } finally {
+    const pending = new Set(saving.value)
+    pending.delete(setting.key)
+    saving.value = pending
+  }
+}
+
+function setMessage(key: string, message: string): void {
+  const updated = new Map(messages.value)
+  updated.set(key, message)
+  messages.value = updated
+}
+
+function messageFrom(cause: unknown, fallback: string): string {
+  if (cause && typeof cause === 'object' && 'data' in cause) {
+    const data = (cause as { data?: { error?: string } }).data
+    if (data?.error) {
+      return data.error
+    }
+  }
+
+  return cause instanceof Error ? cause.message : fallback
+}
+
+onMounted(() => {
+  void load()
+})
+</script>
+
+<template>
+  <main class="page">
+    <header class="page__header">
+      <h1>Inställningar</h1>
+      <p class="page__lead">
+        Policy som styr synkroniseringen. Ändringar slår igenom vid nästa
+        synkkörning och loggas i ändringsloggen.
+      </p>
+      <p class="page__hint">
+        Standardvärdet används när inget annat sparats. Säkerhetsbrytare som
+        torrkörning och mejl ligger kvar som miljövariabler.
+      </p>
+    </header>
+
+    <section class="panel">
+      <label class="field">
+        <span class="field__label">Ditt namn (sparas på ändringen)</span>
+        <input v-model="updatedBy" type="text" class="field__input" placeholder="t.ex. anna" />
+      </label>
+
+      <p v-if="error" class="notice notice--error">{{ error }}</p>
+    </section>
+
+    <section class="panel">
+      <p v-if="loading && settings.length === 0" class="notice">Hämtar inställningarna…</p>
+
+      <article v-for="setting in settings" :key="setting.key" class="setting">
+        <header class="setting__head">
+          <div>
+            <h2 class="setting__title">{{ setting.key }}</h2>
+            <p class="setting__description">{{ setting.description }}</p>
+          </div>
+          <span class="badge" :class="{ 'badge--muted': isDefault(setting) }">
+            {{ isDefault(setting) ? 'Standardvärde' : 'Ändrad' }}
+          </span>
+        </header>
+
+        <div class="setting__row">
+          <label v-if="setting.type === 'bool'" class="check">
+            <input
+              type="checkbox"
+              :checked="valueOf(setting) === 'true'"
+              @change="setValue(setting, ($event.target as HTMLInputElement).checked ? 'true' : 'false')"
+            />
+            <span>{{ valueOf(setting) === 'true' ? 'Ja' : 'Nej' }}</span>
+          </label>
+
+          <input
+            v-else-if="setting.type === 'int'"
+            class="field__input"
+            type="number"
+            min="1"
+            :value="valueOf(setting)"
+            @input="setValue(setting, ($event.target as HTMLInputElement).value)"
+          />
+
+          <input
+            v-else
+            class="field__input field__input--wide"
+            type="text"
+            :value="valueOf(setting)"
+            :placeholder="setting.default || '(tomt)'"
+            @input="setValue(setting, ($event.target as HTMLInputElement).value)"
+          />
+
+          <button
+            type="button"
+            class="button"
+            :disabled="isSaving(setting) || !isDirty(setting)"
+            @click="save(setting)"
+          >
+            {{ isSaving(setting) ? 'Sparar…' : 'Spara' }}
+          </button>
+        </div>
+
+        <p class="setting__meta">
+          Standard: <code>{{ setting.default || '(tomt)' }}</code>
+          <span v-if="setting.updated_at">
+            · ändrad {{ formatWhen(setting.updated_at) }}
+            <span v-if="setting.updated_by"> av {{ setting.updated_by }}</span>
+          </span>
+        </p>
+
+        <p v-if="messageFor(setting)" class="notice notice--success">{{ messageFor(setting) }}</p>
+      </article>
+    </section>
+  </main>
+</template>
+
+<style scoped>
+.page {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 4rem;
+  color: var(--color-text, #1f2933);
+}
+
+.page__header h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.75rem;
+}
+
+.page__lead {
+  margin: 0 0 0.25rem;
+  color: var(--color-muted, #64748b);
+}
+
+.page__hint {
+  margin: 0 0 1.5rem;
+  color: var(--color-muted, #64748b);
+  font-size: 0.875rem;
+}
+
+.panel {
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 20rem;
+}
+
+.field__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-muted, #64748b);
+}
+
+.field__input {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 0.5rem;
+  background: var(--color-surface, #fff);
+  color: inherit;
+  font: inherit;
+  min-width: 8rem;
+}
+
+.field__input--wide {
+  min-width: 22rem;
+}
+
+.setting {
+  padding: 0.85rem 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.setting:last-child {
+  border-bottom: none;
+}
+
+.setting__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.setting__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.setting__description {
+  margin: 0.15rem 0 0;
+  color: var(--color-muted, #64748b);
+  font-size: 0.875rem;
+}
+
+.setting__row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.setting__meta {
+  margin: 0.5rem 0 0;
+  color: var(--color-muted, #64748b);
+  font-size: 0.8rem;
+}
+
+.setting__meta code {
+  font-size: 0.8rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.button {
+  padding: 0.45rem 0.9rem;
+  border: 1px solid #15803d;
+  border-radius: 0.5rem;
+  background: #15803d;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.badge {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.badge--muted {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.notice {
+  margin: 0.6rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.875rem;
+}
+
+.notice--error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.notice--success {
+  background: #f0fdf4;
+  color: #15803d;
+}
+</style>

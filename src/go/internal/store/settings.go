@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // GetSettings returnerar alla inställningar som en karta.
@@ -21,6 +22,34 @@ func (s *Store) GetSettings(ctx context.Context) (map[string]string, error) {
 			return nil, fmt.Errorf("store: scan setting: %w", err)
 		}
 		settings[key] = value
+	}
+
+	return settings, rows.Err()
+}
+
+// SettingRow är en inställning med metadata.
+type SettingRow struct {
+	Key       string
+	Value     string
+	UpdatedAt time.Time
+	UpdatedBy string
+}
+
+// ListSettingRows returnerar alla inställningar med metadata.
+func (s *Store) ListSettingRows(ctx context.Context) ([]SettingRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value, updated_at, updated_by FROM settings ORDER BY key`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list settings: %w", err)
+	}
+	defer rows.Close()
+
+	settings := []SettingRow{}
+	for rows.Next() {
+		var row SettingRow
+		if err := rows.Scan(&row.Key, &row.Value, &row.UpdatedAt, &row.UpdatedBy); err != nil {
+			return nil, fmt.Errorf("store: scan setting: %w", err)
+		}
+		settings = append(settings, row)
 	}
 
 	return settings, rows.Err()

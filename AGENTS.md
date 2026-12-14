@@ -1176,6 +1176,46 @@ Att **publicera** menyn (bygga om den statiska sajten) görs av
 GitHub Actions. Körningen sker automatiskt varje morgon kl. 06:00
 (svensk tid) och kan även startas manuellt från Actions-fliken.
 
+## Ändringslogg och inställningar
+
+### `change_log`
+
+Append-only logg över **faktiska förändringar** (inte varje kontroll). Varje
+rad har `run_id` (grupperar en synkkörning), `actor` (`sync` eller
+`ui:<användare>`), `action`, `before`/`after` som JSON och en läsbar
+`detail`.
+
+| action | När |
+| ------ | --- |
+| `created` | bokningen skapades i MATCHi |
+| `adopted` | bokningen fanns redan och adopterades |
+| `moved` | bokningen flyttades till kommunens tid |
+| `comment_updated` | kommentaren speglades från kommunen |
+| `conflict_opened` / `conflict_resolved` | ärendet öppnades/stängdes |
+| `orphan_cancelled` | bokning som försvunnit ur kommunen avbokades |
+| `approved` / `rejected` / `notified` | personalens beslut |
+| `setting_changed` | en inställning ändrades |
+
+Förkontrollen (`SYNC_PREFLIGHT`) skriver aldrig i loggen.
+
+### `settings`
+
+Policy som kan ändras utan deploy. Defaultvärden finns i koden, värdena
+läses en gång per synkkörning och **varje ändring loggas** i `change_log`.
+
+| Nyckel | Standard | Betydelse |
+| ------ | -------- | --------- |
+| `sync.organization_filter` | tomt | regex för vilka organisationer som speglas |
+| `sync.days` | `21` | hur många dygn ändringsloopen speglar |
+| `sync.remove_orphans` | `false` | avboka bokningar som försvunnit ur kommunen |
+| `sync.update_comments` | `false` | spegla kommunens beskrivning till MATCHis kommentar |
+| `matchi.staff_customer_id` | `4129789` | personalens kund ("BAB ströbokning") |
+
+**Gränsen mot miljövariabler:** anslutningar och hemligheter ligger kvar i
+miljövariabler, och säkerhetsbrytarna `SYNC_DRY_RUN`, `MAIL_ENABLED` och
+`SYNC_PREFLIGHT` likaså — de ska gå att slå av utan att först skriva i
+databasen. Inställningstabellen är bara för affärspolicy.
+
 ## Namespace
 
 Alla miljöer kör i namespace **`stk`** (dev-overlayn, prod-overlayn och PR-

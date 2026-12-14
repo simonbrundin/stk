@@ -727,6 +727,94 @@ const docTemplate = `{
                 }
             }
         },
+        "/settings": {
+            "get": {
+                "description": "Returnerar alla inställningar med nuvarande värde, standardvärde och metadata.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "settings"
+                ],
+                "summary": "Lista inställningar",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/sync.SettingDefinition"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/settings/{key}": {
+            "put": {
+                "description": "Validerar och sparar en inställning. Ändringen loggas i ändringsloggen.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "settings"
+                ],
+                "summary": "Ändra en inställning",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Inställningens nyckel",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Nytt värde",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sync.settingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/sync.SettingDefinition"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/sync": {
             "post": {
                 "description": "Hämtar bokningarna från det kommunala bokningssystemet för de kommande dagarna och speglar dem i MATCHi. Bokningar som saknas i MATCHi bokas upp och bokningar med ändrad tid flyttas.",
@@ -1454,11 +1542,57 @@ const docTemplate = `{
                 }
             }
         },
+        "sync.SettingDefinition": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "description": "@Description\tVärdet som används när raden saknas\n@Example\t\t21",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "@Description\tVad inställningen styr\n@Example\t\tHur många dygn ändringsloopen speglar",
+                    "type": "string"
+                },
+                "key": {
+                    "description": "@Description\tNyckeln som används i databasen\n@Example\t\tsync.days",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "@Description\tTyp av värde: int, bool, text eller regex\n@Example\t\tint",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "@Description\tNär inställningen ändrades senast\n@Example\t\t2026-12-14T18:00:00Z",
+                    "type": "string"
+                },
+                "updated_by": {
+                    "description": "@Description\tVem som ändrade inställningen senast\n@Example\t\tanna",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "@Description\tVärdet som används nu\n@Example\t\t21",
+                    "type": "string"
+                }
+            }
+        },
         "sync.decisionRequest": {
             "type": "object",
             "properties": {
                 "approved_by": {
                     "description": "@Description\tNamnet på den anställda som beslutat\n@Example\t\tanna",
+                    "type": "string"
+                }
+            }
+        },
+        "sync.settingRequest": {
+            "type": "object",
+            "properties": {
+                "updated_by": {
+                    "description": "@Description\tVem som ändrar\n@Example\t\tanna",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "@Description\tNytt värde\n@Example\t\t21",
                     "type": "string"
                 }
             }
