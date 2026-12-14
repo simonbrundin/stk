@@ -79,7 +79,15 @@ func withHost(specJSON []byte, host string) ([]byte, error) {
 // requireAdmin avvisar ändringar från anropare utan administratörsroll.
 func requireAdmin(admin *auth.Admin) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		allowed, reason := admin.Allowed(c.Request.Context(), c.GetHeader("X-Access-Token"))
+		// Gatewayen skickar access-token som Authorization: Bearer.
+		token := c.GetHeader("X-Access-Token")
+		if token == "" {
+			if header := c.GetHeader("Authorization"); strings.HasPrefix(header, "Bearer ") {
+				token = strings.TrimPrefix(header, "Bearer ")
+			}
+		}
+
+		allowed, reason := admin.Allowed(c.Request.Context(), token)
 		if !allowed {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "behörighet saknas: " + reason})
 			return
