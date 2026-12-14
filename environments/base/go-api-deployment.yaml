@@ -62,12 +62,6 @@ spec:
                   optional: true
             - name: MAIL_FROM
               value: "Baldershallen <simon@simonbrundin.com>"
-            - name: AUTH_REQUIRED
-              value: "false"
-            - name: OIDC_USERINFO_URL
-              value: ""
-            - name: OIDC_ADMIN_ROLE
-              value: "admin"
             - name: MAIL_TO
               value: "info@baldershallen.se"
             - name: MAIL_REPLY_TO

@@ -193,3 +193,13 @@ patches:
         value:
           name: MAIL_ENABLED
           value: "false"
+  # Ingen gateway i dev - behörighetskontrollen är av.
+  - target:
+      kind: Deployment
+      name: go-api
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: AUTH_REQUIRED
+          value: "false"
