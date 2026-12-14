@@ -52,6 +52,12 @@ type fakeMatchi struct {
 	// detailsCalls räknar hur många gånger BookingDetails anropades.
 	detailsCalls int
 
+	// comments sparar uppdaterade kommentarer.
+	comments []string
+
+	// bookingComment är kommentaren BookingDetails svarar med.
+	bookingComment string
+
 	// taken gör att Book misslyckas med ErrSlotTaken.
 	taken *matchi.ErrSlotTaken
 
@@ -125,6 +131,12 @@ func (f *fakeMatchi) Cancel(_ context.Context, slotIDs []string, refund bool) er
 	return nil
 }
 
+func (f *fakeMatchi) UpdateBookingComment(_ context.Context, slotID, comment string) error {
+	f.comments = append(f.comments, slotID+"="+comment)
+
+	return nil
+}
+
 func (f *fakeMatchi) BookingDetails(_ context.Context, slotID string) (*matchi.BookingDetails, error) {
 	f.detailsCalls++
 
@@ -133,6 +145,7 @@ func (f *fakeMatchi) BookingDetails(_ context.Context, slotID string) (*matchi.B
 		CustomerID: f.memberCustomerID,
 		Type:       "DEFAULT",
 		SlotID:     slotID,
+		Comment:    f.bookingComment,
 	}, nil
 }
 
@@ -1596,5 +1609,91 @@ func TestSyncAdoptsStaffBookingThatExtendsBeyondKommunTime(t *testing.T) {
 	// Bara kommunens tre halvtimmar kopplas, inte blockets sista.
 	if len(strings.Split(booking.MatchiSlotID, ",")) != 3 {
 		t.Errorf("slotter = %q, vill ha 3", booking.MatchiSlotID)
+	}
+}
+
+// TestSyncUpdatesCommentToKommunDescription kontrollerar att kommentaren
+// speglas till MATCHi när UPDATE_COMMENTS är på.
+func TestSyncUpdatesCommentToKommunDescription(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	at := func(hour, minute int) time.Time {
+		return day.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
+	}
+
+	schedule := scheduleFor(day, []string{"1. Idrottshall"}, map[string][][2]int{
+		"1. Idrottshall": {{18 * 60, 19*60 + 30}},
+	})
+	booked := bookedSlots(schedule, "1. Idrottshall")
+
+	matchiClient := &fakeMatchi{
+		slots:            schedule.Slots,
+		memberCustomerID: DefaultStaffCustomerID,
+		bookingComment:   "Kommun",
+		taken:            &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: schedule},
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, at(18, 0), at(19, 30), "Bergsåkers Badmintonklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773, UpdateComments: true}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Updated != 1 {
+		t.Errorf("updated = %d, vill ha 1", report.Updated)
+	}
+
+	if len(matchiClient.comments) != 1 {
+		t.Fatalf("kommentarer = %d, vill ha 1", len(matchiClient.comments))
+	}
+
+	if !strings.HasSuffix(matchiClient.comments[0], "=Bergsåkers Badmintonklubb") {
+		t.Errorf("kommentar = %q", matchiClient.comments[0])
+	}
+}
+
+// TestSyncLeavesCommentAloneWhenItAlreadyMatches ser till att en korrekt
+// kommentar inte skrivs om.
+func TestSyncLeavesCommentAloneWhenItAlreadyMatches(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	at := func(hour, minute int) time.Time {
+		return day.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
+	}
+
+	schedule := scheduleFor(day, []string{"1. Idrottshall"}, map[string][][2]int{
+		"1. Idrottshall": {{18 * 60, 19*60 + 30}},
+	})
+	booked := bookedSlots(schedule, "1. Idrottshall")
+
+	matchiClient := &fakeMatchi{
+		slots:            schedule.Slots,
+		memberCustomerID: DefaultStaffCustomerID,
+		bookingComment:   "Bergsåkers Badmintonklubb",
+		taken:            &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: schedule},
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, at(18, 0), at(19, 30), "Bergsåkers Badmintonklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773, UpdateComments: true}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Updated != 0 || len(matchiClient.comments) != 0 {
+		t.Errorf("kommentaren skrevs om: updated=%d comments=%v", report.Updated, matchiClient.comments)
 	}
 }

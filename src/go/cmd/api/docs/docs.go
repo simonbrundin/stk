@@ -1447,6 +1447,10 @@ const docTemplate = `{
                 "unchanged": {
                     "description": "@Description\tAntal bokningar som var oförändrade\n@Example\t\t42",
                     "type": "integer"
+                },
+                "updated": {
+                    "description": "@Description\tAntal bokningar där kommentaren i MATCHi uppdaterades\n@Example\t\t0",
+                    "type": "integer"
                 }
             }
         },

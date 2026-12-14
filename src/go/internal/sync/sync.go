@@ -62,6 +62,7 @@ type MatchiClient interface {
 	Move(ctx context.Context, req matchi.MoveRequest) (*matchi.BookingResult, error)
 	Cancel(ctx context.Context, slotIDs []string, refund bool) error
 	BookingDetails(ctx context.Context, slotID string) (*matchi.BookingDetails, error)
+	UpdateBookingComment(ctx context.Context, slotID, comment string) error
 }
 
 // Store lagrar kopplingen mellan de båda bokningssystemen.
@@ -122,6 +123,10 @@ type Config struct {
 	// blocket sträcker sig utanför kommunens tid.
 	StaffCustomerID int64
 
+	// UpdateComments uppdaterar kommentaren i MATCHi så att den speglar
+	// kommunens beskrivning. Kunden på bokningen ändras inte.
+	UpdateComments bool
+
 	// Preflight beskriver vad en skarp körning skulle göra utan att skriva
 	// något i MATCHi eller databasen.
 	Preflight bool
@@ -147,7 +152,7 @@ type Syncer struct {
 	invalidateCache func()
 
 	detailsMu stdsync.Mutex
-	customers map[string]int64
+	details   map[string]*matchi.BookingDetails
 }
 
 // DefaultLocation är tidszonen anläggningarna ligger i.
@@ -176,7 +181,7 @@ func New(kommun KommunClient, matchiClient MatchiClient, store Store, config Con
 	}
 
 	return &Syncer{
-		customers:       map[string]int64{},
+		details:         map[string]*matchi.BookingDetails{},
 		kommun:          kommun,
 		matchiClient:    matchiClient,
 		store:           store,
@@ -219,6 +224,10 @@ type Report struct {
 	// @Description	Antal bokningar som inte kunde speglas i MATCHi för att tiden redan är bokad av någon annan
 	// @Example		1
 	Conflicts int `json:"conflicts"`
+
+	// @Description	Antal bokningar där kommentaren i MATCHi uppdaterades
+	// @Example		0
+	Updated int `json:"updated"`
 
 	// @Description	Antal bokningar som redan fanns i MATCHi med exakt rätt tid och därför adopterades
 	// @Example		0
@@ -271,7 +280,7 @@ func (s *Syncer) Run(ctx context.Context) (*Report, error) {
 	}
 
 	s.detailsMu.Lock()
-	s.customers = map[string]int64{}
+	s.details = map[string]*matchi.BookingDetails{}
 	s.detailsMu.Unlock()
 
 	seen := map[int64]bool{}
@@ -549,6 +558,7 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 			if slot, ok := s.adoptable(ctx, taken.Schedule, court.MatchiCourtName, start, end, ranges[court.MatchiCourtName]); ok {
 				s.saveBooking(ctx, appointment, court, slot, start, end, report)
 				s.resolveOpenConflict(ctx, appointment, court)
+				s.updateComment(ctx, appointment, slot, report)
 				report.Adopted++
 				return
 			}
@@ -627,31 +637,81 @@ func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmar
 
 	s.saveBooking(ctx, appointment, court, matched, start, end, report)
 	s.resolveOpenConflict(ctx, appointment, court)
+	s.updateComment(ctx, appointment, matched, report)
 	report.Adopted++
 
 	return true
 }
 
-// bookingCustomer läser vilken kund en bokning tillhör, med cache per körning.
-func (s *Syncer) bookingCustomer(ctx context.Context, slotID string) (int64, bool) {
+// bookingDetails läser uppgifterna om en bokning, med cache per körning.
+func (s *Syncer) bookingDetails(ctx context.Context, slotID string) (*matchi.BookingDetails, bool) {
 	s.detailsMu.Lock()
-	customer, ok := s.customers[slotID]
+	cached, ok := s.details[slotID]
 	s.detailsMu.Unlock()
 
 	if ok {
-		return customer, customer != 0
+		return cached, cached != nil
 	}
 
 	details, err := s.matchiClient.BookingDetails(ctx, slotID)
 	if err != nil {
-		return 0, false
+		return nil, false
 	}
 
 	s.detailsMu.Lock()
-	s.customers[slotID] = details.CustomerID
+	s.details[slotID] = details
 	s.detailsMu.Unlock()
 
-	return details.CustomerID, details.CustomerID != 0
+	return details, true
+}
+
+// bookingCustomer läser vilken kund en bokning tillhör.
+func (s *Syncer) bookingCustomer(ctx context.Context, slotID string) (int64, bool) {
+	details, ok := s.bookingDetails(ctx, slotID)
+	if !ok || details.CustomerID == 0 {
+		return 0, false
+	}
+
+	return details.CustomerID, true
+}
+
+// updateComment speglar kommunens beskrivning till MATCHi.
+//
+// Bara kommentaren ändras - kund, tid och typ skickas tillbaka orörda.
+func (s *Syncer) updateComment(ctx context.Context, appointment actorsmartbook.Appointment, matched matchi.Slot, report *Report) {
+	if !s.config.UpdateComments || s.config.DryRun || s.config.Preflight {
+		return
+	}
+
+	slotID := strings.Split(matched.SlotID, ",")[0]
+	if slotID == "" {
+		return
+	}
+
+	desired := strings.TrimSpace(appointment.Description)
+	if desired == "" {
+		desired = strings.TrimSpace(appointment.Location)
+	}
+	if desired == "" {
+		return
+	}
+
+	details, ok := s.bookingDetails(ctx, slotID)
+	if !ok || strings.TrimSpace(details.Comment) == desired {
+		return
+	}
+
+	if err := s.matchiClient.UpdateBookingComment(ctx, slotID, desired); err != nil {
+		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte uppdatera kommentaren på %s: %v", matched.CourtName, err))
+		return
+	}
+
+	// Cachen ska spegla det nya värdet.
+	s.detailsMu.Lock()
+	details.Comment = desired
+	s.detailsMu.Unlock()
+
+	report.Updated++
 }
 
 // adoptable avgör om tiden redan är kommunens: först genom att blocket

@@ -25,6 +25,9 @@ type BookingDetails struct {
 
 	// SlotID är slotten som bokningen ligger i.
 	SlotID string
+
+	// Comment är bokningens kommentar i MATCHi.
+	Comment string
 }
 
 // BookingDetails läser uppgifterna om bokningen som ligger i en slot.
@@ -61,6 +64,7 @@ func (c *Client) BookingDetails(ctx context.Context, slotID string) (*BookingDet
 		BookingID: strings.TrimSpace(fields.Get("id")),
 		Type:      strings.TrimSpace(fields.Get("type")),
 		SlotID:    strings.TrimSpace(fields.Get("slotId")),
+		Comment:   strings.TrimSpace(fields.Get("comments")),
 	}
 
 	if value := strings.TrimSpace(fields.Get("customerId")); value != "" {

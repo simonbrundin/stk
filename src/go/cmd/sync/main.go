@@ -131,6 +131,7 @@ func run() error {
 		VerifyAll:          os.Getenv("SYNC_VERIFY_ALL") == "true",
 		Preflight:          os.Getenv("SYNC_PREFLIGHT") == "true",
 		StaffCustomerID:    int64(envInt("MATCHI_STAFF_CUSTOMER_ID", int(sync.DefaultStaffCustomerID))),
+		UpdateComments:     os.Getenv("SYNC_UPDATE_COMMENTS") == "true",
 		Notifier:           conflictNotifier(),
 	}, kommunClient.Location())
 
