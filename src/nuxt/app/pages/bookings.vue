@@ -300,14 +300,36 @@ const courtRows = computed<CourtRow[]>(() => {
   )
 })
 
+/** Bantyperna i den ordning de visas i schemat. */
+const COURT_TYPE_ORDER = ['padel', 'tennis', 'badminton', 'squash', 'pickleball', 'bordtennis']
+
+/**
+ * Bantypen ur namnet - första ordet efter numret.
+ *
+ * "3. Padel - Balder" ger "padel" och "1. Bordtennis" ger "bordtennis".
+ * Jämförelsen sker på hela ordet, inte som delsträng: annars hade
+ * "bordtennis" matchat "tennis".
+ */
+function courtType(court: string): string {
+  return (
+    court
+      .replace(/^\s*\d+\.\s*/, '')
+      .split(/[\s-]+/)[0] ?? ''
+  ).toLowerCase()
+}
+
 /**
  * Sorteringsvikt för en bana.
  *
- * Idrottshallarna läggs sist i listan - de används mest och blir lättast att
- * hitta längst ner. Övriga banor sorteras i namnordning.
+ * Banorna grupperas efter typ (padel för sig, tennis för sig, ...) så att
+ * samma sorts banor hamnar intill varandra, och sorteras sedan i namnordning
+ * inom typen. Idrottshallarna och lokalerna som inte är banor läggs sist -
+ * de används mest och blir lättast att hitta längst ner.
  */
 function courtRank(court: string): number {
-  return /idrottshall/i.test(court) ? 1 : 0
+  const index = COURT_TYPE_ORDER.indexOf(courtType(court))
+
+  return index === -1 ? COURT_TYPE_ORDER.length : index
 }
 
 /** Hur en bokad tid ska beskrivas. */
@@ -374,6 +396,15 @@ function splitLabel(value: string): { customer: string; comment: string } {
 /** Tar bort dubbelblanksteg och radbrytningar ur en etikett. */
 function cleanLabel(value: string): string {
   return value.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * MATCHi markerar bokningar vars kund tagits bort med "Borttagen Kund" i
+ * titeln. De ritas i en gråare ton så att de inte förväxlas med aktiva
+ * medlemsbokningar.
+ */
+function isRemovedCustomer(block: Block): boolean {
+  return block.label.startsWith('Borttagen Kund')
 }
 
 /**
@@ -807,6 +838,7 @@ onUnmounted(() => {
         <li><span class="swatch swatch--kommun"></span> Kommunbokning</li>
         <li><span class="swatch swatch--kommun-utan-matchi"></span> Kommunbokning utan MATCHi-bokning</li>
         <li><span class="swatch swatch--member"></span> Medlemsbokning</li>
+        <li><span class="swatch swatch--removed"></span> Borttagen kund</li>
         <li><span class="swatch swatch--conflict"></span> Konflikt</li>
         <li><span class="swatch swatch--free"></span> Ledig</li>
       </ul>
@@ -834,7 +866,10 @@ onUnmounted(() => {
             v-for="(block, index) in row.blocks"
             :key="index"
             class="block"
-            :class="[`block--${block.kind}`, { 'block--clickable': block.kind !== 'free' }]"
+            :class="[
+              `block--${block.kind}`,
+              { 'block--clickable': block.kind !== 'free', 'block--removed': isRemovedCustomer(block) },
+            ]"
             :style="blockStyle(block)"
             :title="`${block.label} · ${blockTime(block)}`"
             :role="block.kind === 'free' ? undefined : 'button'"
@@ -1064,6 +1099,10 @@ onUnmounted(() => {
   background: #e2e8f0;
 }
 
+.swatch--removed {
+  background: #d4d4d8;
+}
+
 .swatch--conflict {
   background: #fecaca;
 }
@@ -1256,6 +1295,12 @@ onUnmounted(() => {
   background: #e2e8f0;
   color: #334155;
   border: 1px solid #cbd5e1;
+}
+
+.block--removed {
+  background: #d4d4d8;
+  color: #52525b;
+  border: 1px solid #a1a1aa;
 }
 
 .block--conflict {
