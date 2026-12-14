@@ -19,10 +19,22 @@ spec:
             app: matchi-verify
         spec:
           restartPolicy: Never
+          # Namespace:t kör PodSecurity "restricted".
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
           containers:
             - name: matchi-verify
               image: go-api:latest
               command: ["/sync"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
               resources:
                 requests:
                   memory: "32Mi"
