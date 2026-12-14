@@ -165,3 +165,31 @@ patches:
             secretKeyRef:
               name: stk-db-neon
               key: DATABASE_URL_UNPOOLED
+  # Mejlnotiserna är av i dev.
+  - target:
+      kind: Deployment
+      name: go-api
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: MAIL_ENABLED
+          value: "false"
+  - target:
+      kind: CronJob
+      name: matchi-sync
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: MAIL_ENABLED
+          value: "false"
+  - target:
+      kind: CronJob
+      name: matchi-verify
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value:
+          name: MAIL_ENABLED
+          value: "false"

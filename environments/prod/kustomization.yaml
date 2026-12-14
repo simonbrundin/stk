@@ -95,33 +95,6 @@ patches:
     - op: add
       path: /spec/template/spec/containers/0/env/-
       value:
-        name: SYNC_DRY_RUN
-        value: "true"
-- target:
-    kind: CronJob
-    name: matchi-sync
-  patch: |-
-    - op: add
-      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
-      value:
-        name: SYNC_DRY_RUN
-        value: "true"
-- target:
-    kind: CronJob
-    name: matchi-verify
-  patch: |-
-    - op: add
-      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
-      value:
-        name: SYNC_DRY_RUN
-        value: "true"
-- target:
-    kind: Deployment
-    name: go-api
-  patch: |-
-    - op: add
-      path: /spec/template/spec/containers/0/env/-
-      value:
         name: SYNC_UPDATE_COMMENTS
         value: "true"
 - target:
@@ -156,6 +129,33 @@ patches:
       value:
         name: OIDC_USERINFO_URL
         value: "https://auth.simonbrundin.com/oidc/v1/userinfo"
+- target:
+    kind: Deployment
+    name: go-api
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: MAIL_ENABLED
+        value: "true"
+- target:
+    kind: CronJob
+    name: matchi-sync
+  patch: |-
+    - op: add
+      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+      value:
+        name: MAIL_ENABLED
+        value: "true"
+- target:
+    kind: CronJob
+    name: matchi-verify
+  patch: |-
+    - op: add
+      path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+      value:
+        name: MAIL_ENABLED
+        value: "true"
 - target:
     kind: Namespace
   patch: |-

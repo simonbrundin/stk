@@ -68,8 +68,6 @@ spec:
               value: ""
             - name: OIDC_ADMIN_ROLE
               value: "admin"
-            - name: MAIL_ENABLED
-              value: "false"
             - name: MAIL_TO
               value: "info@baldershallen.se"
             - name: MAIL_REPLY_TO
