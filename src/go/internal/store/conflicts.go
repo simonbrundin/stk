@@ -225,6 +225,35 @@ func (s *Store) ListConflicts(ctx context.Context, status string) ([]Conflict, e
 	return conflicts, rows.Err()
 }
 
+// ListUnnotifiedConflicts returnerar konflikter som väntar på att personalen
+// ska meddelas. De kan ha misslyckats vid första försöket, t.ex. på grund av
+// rate limit hos mejlservern.
+func (s *Store) ListUnnotifiedConflicts(ctx context.Context) ([]Conflict, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, kommun_appointment_id, kommun_resource_id, matchi_court_id, matchi_court_name,
+		       desired_start, desired_end, member_booking_id, member_slot_ids, member_start,
+		       member_end, member_title, member_customer_id, member_type, recommendation,
+		       status, approved_by, notified_at, executed_at, last_error, created_at, updated_at
+		FROM conflicts
+		WHERE status = $1 AND notified_at IS NULL
+		ORDER BY id`, ConflictProposed)
+	if err != nil {
+		return nil, fmt.Errorf("store: list unnotified conflicts: %w", err)
+	}
+	defer rows.Close()
+
+	conflicts := []Conflict{}
+	for rows.Next() {
+		conflict, err := scanConflict(rows)
+		if err != nil {
+			return nil, err
+		}
+		conflicts = append(conflicts, *conflict)
+	}
+
+	return conflicts, rows.Err()
+}
+
 // GetConflict returnerar en konflikt.
 func (s *Store) GetConflict(ctx context.Context, id int64) (*Conflict, error) {
 	row := s.db.QueryRowContext(ctx, `

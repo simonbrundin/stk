@@ -195,6 +195,17 @@ func (f *fakeStore) ListConflicts(_ context.Context, status string) ([]store.Con
 	return conflicts, nil
 }
 
+func (f *fakeStore) ListUnnotifiedConflicts(context.Context) ([]store.Conflict, error) {
+	conflicts := []store.Conflict{}
+	for _, conflict := range f.conflicts {
+		if conflict.Status == store.ConflictProposed && conflict.NotifiedAt == nil {
+			conflicts = append(conflicts, conflict)
+		}
+	}
+
+	return conflicts, nil
+}
+
 func (f *fakeStore) GetConflict(_ context.Context, id int64) (*store.Conflict, error) {
 	for _, conflict := range f.conflicts {
 		if conflict.ID == id {
@@ -1239,5 +1250,58 @@ func TestVerifyReadsEachDayOnce(t *testing.T) {
 
 	if matchiClient.scheduleCalls != 1 {
 		t.Errorf("schemat lästes %d gånger, vill ha 1 för dygnet", matchiClient.scheduleCalls)
+	}
+}
+
+// TestSyncAdoptsBookingThatAlreadyMatches täcker fallet där personalen redan
+// lagt in kommunens bokning för hand i MATCHi: samma bana och exakt samma tid
+// ska adopteras i stället för att bli en konflikt.
+func TestSyncAdoptsBookingThatAlreadyMatches(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+	end := start.Add(90 * time.Minute)
+
+	booked := []matchi.Slot{
+		{CourtName: "1. Idrottshall", SlotID: "slot-a", BookingID: "777", Title: "BAB ströbokning", Start: start, End: start.Add(30 * time.Minute)},
+		{CourtName: "1. Idrottshall", SlotID: "slot-b", BookingID: "777", Title: "BAB ströbokning", Start: start.Add(30 * time.Minute), End: start.Add(60 * time.Minute)},
+		{CourtName: "1. Idrottshall", SlotID: "slot-c", BookingID: "777", Title: "BAB ströbokning", Start: start.Add(60 * time.Minute), End: end},
+	}
+
+	matchiClient := &fakeMatchi{
+		taken: &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: &matchi.Schedule{Slots: booked}},
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Adopted != 1 {
+		t.Errorf("adopted = %d, vill ha 1", report.Adopted)
+	}
+
+	if report.Conflicts != 0 {
+		t.Errorf("conflicts = %d, vill ha 0", report.Conflicts)
+	}
+
+	booking, err := db.FindBooking(context.Background(), 1, 11344)
+	if err != nil || booking == nil {
+		t.Fatalf("bokningen sparades inte: %v", err)
+	}
+
+	if booking.Status != StatusSynced || booking.MatchiBookingID != "777" {
+		t.Errorf("bokningen = %+v", booking)
+	}
+
+	if conflict, _ := db.FindConflict(context.Background(), 1, 11344); conflict != nil {
+		t.Errorf("adoptionen ska inte skapa en konflikt: %+v", conflict)
 	}
 }
