@@ -7,6 +7,7 @@
       <NuxtLink to="/konflikter">Konflikter</NuxtLink>
       <NuxtLink to="/installningar">Inställningar</NuxtLink>
       <NuxtLink to="/historik">Historik</NuxtLink>
+      <a v-if="me?.authenticated" href="/logout" class="nav__logout">Logga ut</a>
       <NuxtLink to="/lunch">Lunch</NuxtLink>
     </nav>
     <NuxtPage />
@@ -14,10 +15,24 @@
 </template>
 
 <script setup lang="ts">
+import { fetchMe } from '~/composables/useMe'
+import type { Me } from '~/composables/useMe'
+
 // Lunchsidan är en fristående meny (designad som ett affisch) och ska inte
 // visa appens navigation.
 const route = useRoute()
 const isStandalone = computed(() => route.path.replace(/\/$/, '') === '/lunch')
+
+/** Inloggad användare, om gatewayen har satt en session. */
+const me = ref<Me | null>(null)
+
+onMounted(async () => {
+  try {
+    me.value = await fetchMe()
+  } catch {
+    me.value = null
+  }
+})
 </script>
 
 <style scoped>
@@ -36,5 +51,9 @@ const isStandalone = computed(() => route.path.replace(/\/$/, '') === '/lunch')
 
 .nav a.router-link-active {
   color: var(--color-accent, #2563eb);
+}
+
+.nav__logout {
+  margin-left: auto;
 }
 </style>

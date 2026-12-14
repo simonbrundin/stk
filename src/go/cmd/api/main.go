@@ -79,15 +79,7 @@ func withHost(specJSON []byte, host string) ([]byte, error) {
 // requireAdmin avvisar ändringar från anropare utan administratörsroll.
 func requireAdmin(admin *auth.Admin) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Gatewayen skickar access-token som Authorization: Bearer.
-		token := c.GetHeader("X-Access-Token")
-		if token == "" {
-			if header := c.GetHeader("Authorization"); strings.HasPrefix(header, "Bearer ") {
-				token = strings.TrimPrefix(header, "Bearer ")
-			}
-		}
-
-		allowed, reason := admin.Allowed(c.Request.Context(), token)
+		allowed, reason := admin.Allowed(c.Request.Context(), requestToken(c))
 		if !allowed {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "behörighet saknas: " + reason})
 			return
@@ -95,6 +87,22 @@ func requireAdmin(admin *auth.Admin) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// requestToken plockar ut access-token ur anropet.
+//
+// Gatewayen skickar den som Authorization: Bearer; X-Access-Token läses som
+// reserv.
+func requestToken(c *gin.Context) string {
+	if token := c.GetHeader("X-Access-Token"); token != "" {
+		return token
+	}
+
+	if header := c.GetHeader("Authorization"); strings.HasPrefix(header, "Bearer ") {
+		return strings.TrimPrefix(header, "Bearer ")
+	}
+
+	return ""
 }
 
 // envString läser en miljövariabel med fallback.
@@ -242,6 +250,23 @@ func main() {
 		os.Getenv("OIDC_USERINFO_URL"),
 		envString("OIDC_ADMIN_ROLE", "admin"),
 	)
+
+	// @Summary		Vem är inloggad
+	// @Description	Returnerar användaren och rollerna som access-token ger, så att gränssnittet kan visa dem.
+	// @Tags			auth
+	// @Produce		json
+	// @Success		200	{object}	map[string]interface{}
+	// @Router			/me [get]
+	r.GET("/me", func(c *gin.Context) {
+		roles, authenticated := admin.Roles(c.Request.Context(), requestToken(c))
+
+		c.JSON(http.StatusOK, gin.H{
+			"user":          c.GetHeader("X-Forwarded-User"),
+			"roles":         roles,
+			"authenticated": authenticated,
+			"required":      admin.Required,
+		})
+	})
 
 	// Databas - Neon/PostgreSQL
 	var bookingStore *store.Store

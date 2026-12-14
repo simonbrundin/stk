@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { fetchMe } from '~/composables/useMe'
+import type { Me } from '~/composables/useMe'
 import { fetchSettings, updateSetting } from '~/composables/useSettings'
 import type { Setting } from '~/composables/useSettings'
 
@@ -10,6 +12,9 @@ import type { Setting } from '~/composables/useSettings'
  */
 
 const settings = ref<Setting[]>([])
+
+/** Inloggad användare och roller. */
+const me = ref<Me | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
 
@@ -116,8 +121,17 @@ function messageFrom(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback
 }
 
+async function loadMe(): Promise<void> {
+  try {
+    me.value = await fetchMe()
+  } catch {
+    me.value = null
+  }
+}
+
 onMounted(() => {
   void load()
+  void loadMe()
 })
 </script>
 
@@ -136,8 +150,32 @@ onMounted(() => {
     </header>
 
     <section class="panel">
+      <div class="who">
+        <div>
+          <p class="who__label">Inloggad</p>
+          <p class="who__user">{{ me?.authenticated ? me.user : 'Ingen inloggning (dev)' }}</p>
+        </div>
+
+        <div v-if="me?.authenticated">
+          <p class="who__label">Roller</p>
+          <p class="who__roles">
+            <span v-for="role in me.roles" :key="role" class="badge">{{ role }}</span>
+            <span v-if="me.roles.length === 0" class="muted">inga roller i projektet</span>
+          </p>
+        </div>
+
+        <a v-if="me?.authenticated" href="/logout" class="button button--ghost">Logga ut</a>
+      </div>
+
+      <p v-if="me?.authenticated" class="page__hint">
+        Rollen <code>admin</code> krävs för att spara ändringar. Namnet ovan
+        sparas på ändringen.
+      </p>
+    </section>
+
+    <section class="panel">
       <label class="field">
-        <span class="field__label">Ditt namn (sparas på ändringen)</span>
+        <span class="field__label">Ditt namn (reserv om inloggning saknas)</span>
         <input v-model="updatedBy" type="text" class="field__input" placeholder="t.ex. anna" />
       </label>
 
@@ -267,6 +305,45 @@ onMounted(() => {
 
 .field__input--wide {
   min-width: 22rem;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.who__label {
+  margin: 0;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-muted, #64748b);
+}
+
+.who__user {
+  margin: 0.15rem 0 0;
+  font-weight: 600;
+}
+
+.who__roles {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0;
+}
+
+.muted {
+  color: var(--color-muted, #64748b);
+  font-size: 0.875rem;
+}
+
+.button--ghost {
+  margin-left: auto;
+  background: transparent;
+  border-color: var(--color-border, #cbd5e1);
+  color: inherit;
+  text-decoration: none;
 }
 
 .setting {

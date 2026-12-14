@@ -36,8 +36,8 @@ type Admin struct {
 }
 
 type cacheEntry struct {
-	allowed bool
-	until   time.Time
+	roles []string
+	until time.Time
 }
 
 // New skapar en behörighetskontroll.
@@ -60,63 +60,85 @@ func (a *Admin) Allowed(ctx context.Context, token string) (bool, string) {
 		return true, ""
 	}
 
-	token = strings.TrimSpace(token)
-	if token == "" {
+	roles, authenticated := a.Roles(ctx, token)
+	if !authenticated {
 		return false, "ingen inloggning hittades"
 	}
 
+	for _, role := range roles {
+		if role == a.Role {
+			return true, ""
+		}
+	}
+
+	return false, fmt.Sprintf("rollen %q krävs", a.Role)
+}
+
+// Roles returnerar rollerna för den som anropet gäller.
+//
+// authenticated är false när kontrollen inte är påslagen (dev) eller när
+// ingen token finns.
+func (a *Admin) Roles(ctx context.Context, token string) ([]string, bool) {
+	if !a.Required {
+		return nil, false
+	}
+
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, false
+	}
+
 	if entry, ok := a.cache[token]; ok && time.Now().Before(entry.until) {
-		return entry.allowed, ""
+		return entry.roles, true
 	}
 
-	allowed, err := a.check(ctx, token)
+	roles, err := a.check(ctx, token)
 	if err != nil {
-		log.Printf("auth: kunde inte kontrollera roll: %v", err)
-		return false, "kunde inte kontrollera behörigheten"
+		log.Printf("auth: kunde inte hämta roller: %v", err)
+		return nil, false
 	}
 
-	a.cache[token] = cacheEntry{allowed: allowed, until: time.Now().Add(time.Minute)}
+	a.cache[token] = cacheEntry{roles: roles, until: time.Now().Add(time.Minute)}
 
-	if !allowed {
-		return false, fmt.Sprintf("rollen %q krävs", a.Role)
-	}
-
-	return true, ""
+	return roles, true
 }
 
 // check frågar Zitadel vilka roller tokenen har.
-func (a *Admin) check(ctx context.Context, token string) (bool, error) {
+func (a *Admin) check(ctx context.Context, token string) ([]string, error) {
 	if a.UserInfoURL == "" {
-		return false, fmt.Errorf("userinfo-url saknas")
+		return nil, fmt.Errorf("userinfo-url saknas")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.UserInfoURL, nil)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("userinfo svarade %d", resp.StatusCode)
+		return nil, fmt.Errorf("userinfo svarade %d", resp.StatusCode)
 	}
 
 	var claims map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&claims); err != nil {
-		return false, err
+		return nil, err
 	}
 
-	roles, ok := claims[rolesClaim].(map[string]any)
+	roleMap, ok := claims[rolesClaim].(map[string]any)
 	if !ok {
-		return false, nil
+		return nil, nil
 	}
 
-	_, has := roles[a.Role]
+	names := make([]string, 0, len(roleMap))
+	for name := range roleMap {
+		names = append(names, name)
+	}
 
-	return has, nil
+	return names, nil
 }

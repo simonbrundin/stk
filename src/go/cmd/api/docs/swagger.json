@@ -758,6 +758,27 @@
                 }
             }
         },
+        "/me": {
+            "get": {
+                "description": "Returnerar användaren och rollerna som access-token ger, så att gränssnittet kan visa dem.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Vem är inloggad",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/settings": {
             "get": {
                 "description": "Returnerar alla inställningar med nuvarande värde, standardvärde och metadata.",
