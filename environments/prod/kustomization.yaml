@@ -17,13 +17,13 @@ resources:
 images:
 - name: nuxt-app
   newName: ghcr.io/simonbrundin/stk-nuxt-app
-  newTag: e151161d6b1f94857761ed8dada4f4f0f1514261
+  newTag: a0384c78453668a1e2424a6df40c32bd3b9b6e3f
 - name: go-api
   newName: ghcr.io/simonbrundin/stk-go-api
-  newTag: e151161d6b1f94857761ed8dada4f4f0f1514261
+  newTag: a0384c78453668a1e2424a6df40c32bd3b9b6e3f
 - name: rust-api
   newName: ghcr.io/simonbrundin/stk-rust-api
-  newTag: e151161d6b1f94857761ed8dada4f4f0f1514261
+  newTag: a0384c78453668a1e2424a6df40c32bd3b9b6e3f
 patches:
 - target:
     kind: Deployment
