@@ -25,3 +25,9 @@ spec:
     redirectURL: "https://stk.simonbrundin.com/oauth2/callback"
     logoutPath: "/logout"
     refreshToken: true
+    forwardAccessToken: true
+    scopes:
+      - openid
+      - profile
+      - email
+      - urn:zitadel:iam:org:project:roles

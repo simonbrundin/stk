@@ -224,6 +224,21 @@ func (f *fakeStore) ListSettingRows(context.Context) ([]store.SettingRow, error)
 	return rows, nil
 }
 
+func (f *fakeStore) CleanupChangeLog(_ context.Context, before time.Time) (int64, error) {
+	kept := f.changes[:0]
+	var deleted int64
+	for _, change := range f.changes {
+		if change.CreatedAt.Before(before) {
+			deleted++
+			continue
+		}
+		kept = append(kept, change)
+	}
+	f.changes = kept
+
+	return deleted, nil
+}
+
 func (f *fakeStore) ListChanges(_ context.Context, limit int) ([]store.Change, error) {
 	changes := append([]store.Change(nil), f.changes...)
 	for i, j := 0, len(changes)-1; i < j; i, j = i+1, j-1 {
@@ -243,6 +258,11 @@ func (f *fakeStore) UpsertSetting(_ context.Context, key, value, actor string) e
 }
 
 func (f *fakeStore) LogChange(_ context.Context, change store.Change) error {
+	// Databasen sätter created_at automatiskt.
+	if change.CreatedAt.IsZero() {
+		change.CreatedAt = time.Now()
+	}
+
 	f.changes = append(f.changes, change)
 
 	return nil
@@ -869,13 +889,13 @@ func TestSyncDryRunMakesNoChanges(t *testing.T) {
 	}
 }
 
-// fakeNotifier samlar konflikter som personalen meddelats om.
+// fakeNotifier samlar sammandragen som personalen meddelats om.
 type fakeNotifier struct {
-	created []store.Conflict
+	digests [][]store.Conflict
 }
 
-func (f *fakeNotifier) ConflictCreated(_ context.Context, conflict store.Conflict) error {
-	f.created = append(f.created, conflict)
+func (f *fakeNotifier) Digest(_ context.Context, conflicts []store.Conflict) error {
+	f.digests = append(f.digests, append([]store.Conflict(nil), conflicts...))
 
 	return nil
 }
@@ -948,12 +968,12 @@ func TestSyncCreatesConflictWithRecommendation(t *testing.T) {
 		t.Errorf("förslagets bana = %q", rec.CourtName)
 	}
 
-	if len(notifier.created) != 1 {
-		t.Fatalf("personal meddelades %d gånger, vill ha 1", len(notifier.created))
+	if len(notifier.digests) != 1 {
+		t.Fatalf("personal meddelades %d gånger, vill ha 1", len(notifier.digests))
 	}
 
-	if notifier.created[0].ID != conflict.ID {
-		t.Errorf("notisen gällde konflikt %d, vill ha %d", notifier.created[0].ID, conflict.ID)
+	if len(notifier.digests[0]) != 1 || notifier.digests[0][0].ID != conflict.ID {
+		t.Errorf("sammandraget gällde %+v, vill ha konflikt %d", notifier.digests[0], conflict.ID)
 	}
 }
 

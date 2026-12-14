@@ -154,3 +154,19 @@ func marshalNullable(value map[string]any) ([]byte, error) {
 
 	return json.Marshal(value)
 }
+
+// CleanupChangeLog tar bort loggrader äldre än tidpunkten och returnerar
+// antalet borttagna rader.
+func (s *Store) CleanupChangeLog(ctx context.Context, before time.Time) (int64, error) {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM change_log WHERE created_at < $1`, before)
+	if err != nil {
+		return 0, fmt.Errorf("store: cleanup change_log: %w", err)
+	}
+
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return 0, nil
+	}
+
+	return deleted, nil
+}

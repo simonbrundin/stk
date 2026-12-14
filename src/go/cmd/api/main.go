@@ -19,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/simonbrundin/stk/internal/actorsmartbook"
+	"github.com/simonbrundin/stk/internal/auth"
 	"github.com/simonbrundin/stk/internal/mailer"
 	"github.com/simonbrundin/stk/internal/matchi"
 	"github.com/simonbrundin/stk/internal/notify"
@@ -73,6 +74,28 @@ func withHost(specJSON []byte, host string) ([]byte, error) {
 		spec["host"] = host
 	}
 	return json.Marshal(spec)
+}
+
+// requireAdmin avvisar ändringar från anropare utan administratörsroll.
+func requireAdmin(admin *auth.Admin) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		allowed, reason := admin.Allowed(c.Request.Context(), c.GetHeader("X-Access-Token"))
+		if !allowed {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "behörighet saknas: " + reason})
+			return
+		}
+
+		c.Next()
+	}
+}
+
+// envString läser en miljövariabel med fallback.
+func envString(name, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+
+	return fallback
 }
 
 // conflictNotifier bygger notisen som mejlar personalen om nya konflikter.
@@ -204,6 +227,14 @@ func main() {
 	r.POST("/matchi/bookings/move", matchi.MoveBooking(matchiClient))
 	r.POST("/matchi/bookings/cancel", matchi.CancelBooking(matchiClient))
 
+	// Behörighet för ändrande endpoints. Gatewayen sätter X-Access-Token;
+	// i dev (utan gateway) är kontrollen avstängd.
+	admin := auth.New(
+		os.Getenv("AUTH_REQUIRED") == "true",
+		os.Getenv("OIDC_USERINFO_URL"),
+		envString("OIDC_ADMIN_ROLE", "admin"),
+	)
+
 	// Databas - Neon/PostgreSQL
 	var bookingStore *store.Store
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
@@ -263,12 +294,12 @@ func main() {
 		// men medlemmen flyttas bara efter att en anställd godkänt förslaget.
 		r.GET("/changes", sync.ListChanges(bookingStore))
 		r.GET("/settings", sync.ListSettings(bookingStore))
-		r.PUT("/settings/:key", sync.UpdateSetting(bookingStore))
+		r.PUT("/settings/:key", requireAdmin(admin), sync.UpdateSetting(bookingStore))
 
 		r.GET("/conflicts", sync.ListConflicts(bookingStore))
-		r.POST("/conflicts/:id/approve", sync.ApproveConflict(syncer))
-		r.POST("/conflicts/:id/reject", sync.RejectConflict(syncer))
-		r.POST("/conflicts/:id/notified", sync.MarkConflictNotified(syncer))
+		r.POST("/conflicts/:id/approve", requireAdmin(admin), sync.ApproveConflict(syncer))
+		r.POST("/conflicts/:id/reject", requireAdmin(admin), sync.RejectConflict(syncer))
+		r.POST("/conflicts/:id/notified", requireAdmin(admin), sync.MarkConflictNotified(syncer))
 
 		// Bokning av en enskild kommunbokning i MATCHi. Cachen töms så att
 		// den nya bokningen syns direkt i jämförelsen.

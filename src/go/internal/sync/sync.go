@@ -91,11 +91,13 @@ type Store interface {
 	ListSettingRows(ctx context.Context) ([]store.SettingRow, error)
 	UpsertSetting(ctx context.Context, key, value, actor string) error
 	ListChanges(ctx context.Context, limit int) ([]store.Change, error)
+	CleanupChangeLog(ctx context.Context, before time.Time) (int64, error)
 }
 
-// Notifier meddelar personalen när en ny konflikt har upptäckts.
+// Notifier meddelar personalen om nya konflikter. Ett sammandrag per
+// körning, inte ett mejl per konflikt.
 type Notifier interface {
-	ConflictCreated(ctx context.Context, conflict store.Conflict) error
+	Digest(ctx context.Context, conflicts []store.Conflict) error
 }
 
 // Config styr hur synkroniseringen ska göras.
@@ -316,6 +318,7 @@ func (s *Syncer) execute(ctx context.Context) (*Report, error) {
 	s.detailsMu.Unlock()
 
 	seen := map[int64]bool{}
+	newConflicts := []store.Conflict{}
 	courtNames := mappingCourtNames(mappings)
 	schedules := map[string]*matchi.Schedule{}
 	ranges := kommunRanges(appointments, mappings, filter)
@@ -341,7 +344,7 @@ func (s *Syncer) execute(ctx context.Context) (*Report, error) {
 		}
 
 		for _, court := range courts {
-			s.syncBooking(ctx, appointment, court, start, end, courtNames, schedules, ranges, report)
+			s.syncBooking(ctx, appointment, court, start, end, courtNames, schedules, ranges, &newConflicts, report)
 		}
 	}
 
@@ -351,7 +354,19 @@ func (s *Syncer) execute(ctx context.Context) (*Report, error) {
 
 	s.handleOrphans(ctx, seen, from, to, report)
 	s.closeStaleConflicts(ctx, seen, from, to, report)
+
+	// Ett sammandrag per körning, inte ett mejl per konflikt.
+	if len(newConflicts) > 0 {
+		s.notify(ctx, newConflicts, report)
+	}
 	s.retryNotifications(ctx, report)
+
+	// Ändringsloggen sparas i tolv månader.
+	if deleted, err := s.store.CleanupChangeLog(ctx, time.Now().AddDate(-1, 0, 0)); err != nil {
+		log.Printf("sync: kunde inte rensa ändringsloggen: %v", err)
+	} else if deleted > 0 {
+		log.Printf("sync: rensade %d gamla loggrader", deleted)
+	}
 
 	return report, nil
 }
@@ -361,7 +376,7 @@ func (s *Syncer) execute(ctx context.Context) (*Report, error) {
 // Synkroniseringen är självåterställande: om bokningen har flyttats eller
 // tagits bort direkt i MATCHi flyttas eller bokas den om, så att MATCHi
 // alltid speglar det kommunala bokningssystemet.
-func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, report *Report) {
+func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, schedules map[string]*matchi.Schedule, ranges map[string][]timeRange, newConflicts *[]store.Conflict, report *Report) {
 	if s.config.Preflight {
 		s.preflight(ctx, appointment, court, start, end, schedules, ranges, report)
 		return
@@ -374,7 +389,7 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 	}
 
 	if existing == nil {
-		s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, report)
+		s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, newConflicts, report)
 		return
 	}
 
@@ -427,7 +442,7 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 	}
 
 	// Bokningen finns inte kvar i MATCHi, så den bokas om.
-	s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, report)
+	s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, newConflicts, report)
 }
 
 // maxWindowDays är kommunens API-gräns för en period.
@@ -644,7 +659,7 @@ func isOpenConflict(existing *store.Booking, start, end time.Time) bool {
 }
 
 // createBooking bokar en tid i MATCHi och sparar bokningen i databasen.
-func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, ranges map[string][]timeRange, report *Report) {
+func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, ranges map[string][]timeRange, newConflicts *[]store.Conflict, report *Report) {
 	if s.config.DryRun {
 		report.Created++
 		return
@@ -680,7 +695,9 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 				return
 			}
 
-			s.saveConflict(ctx, appointment, court, start, end, courtNames, taken, report)
+			if conflict, created := s.saveConflict(ctx, appointment, court, start, end, courtNames, taken, report); created {
+				*newConflicts = append(*newConflicts, *conflict)
+			}
 			return
 		}
 
@@ -1038,11 +1055,11 @@ func matchingBookedSlot(schedule *matchi.Schedule, court string, start, end time
 //
 // Ingenting avbokas här - konflikten väntar på att en anställd godkänner en
 // lösning.
-func (s *Syncer) saveConflict(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, taken *matchi.ErrSlotTaken, report *Report) {
+func (s *Syncer) saveConflict(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, taken *matchi.ErrSlotTaken, report *Report) (*store.Conflict, bool) {
 	report.Conflicts++
 
 	if s.config.DryRun {
-		return
+		return nil, false
 	}
 
 	memberStart, memberEnd, bookingID, slotIDs, title := memberRange(taken.Slots)
@@ -1073,7 +1090,7 @@ func (s *Syncer) saveConflict(ctx context.Context, appointment actorsmartbook.Ap
 	})
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte spara konflikt för bokning %d: %v", appointment.ID, err))
-		return
+		return nil, false
 	}
 
 	// Medlemmens kund-id behövs för att kunna boka om åt medlemmen. Det läses
@@ -1105,8 +1122,9 @@ func (s *Syncer) saveConflict(ctx context.Context, appointment actorsmartbook.Ap
 			Detail:              describeConflict(taken),
 		})
 
-		s.notifyConflict(ctx, conflict, report)
 	}
+
+	return &conflict, created
 }
 
 // saveMemberDetails läser medlemmens kund-id och bokningstyp ur MATCHi.
@@ -1144,36 +1162,29 @@ func (s *Syncer) retryNotifications(ctx context.Context, report *Report) {
 		return
 	}
 
-	for _, conflict := range conflicts {
-		if err := s.config.Notifier.ConflictCreated(ctx, conflict); err != nil {
-			report.Errors = append(report.Errors, fmt.Sprintf("kunde inte meddela personalen om konflikt %d: %v", conflict.ID, err))
-			continue
-		}
-
-		if err := s.store.MarkConflictNotified(ctx, conflict.ID); err != nil {
-			report.Errors = append(report.Errors, fmt.Sprintf("kunde inte markera konflikt %d som meddelad: %v", conflict.ID, err))
-		}
-
-		time.Sleep(notificationDelay)
+	if len(conflicts) == 0 {
+		return
 	}
+
+	s.notify(ctx, conflicts, report)
 }
 
-// notifyConflict meddelar personalen om en ny konflikt.
-func (s *Syncer) notifyConflict(ctx context.Context, conflict store.Conflict, report *Report) {
+// notify skickar ett sammandrag och markerar konflikterna som meddelade.
+func (s *Syncer) notify(ctx context.Context, conflicts []store.Conflict, report *Report) {
 	if s.config.Notifier == nil {
 		return
 	}
 
-	if err := s.config.Notifier.ConflictCreated(ctx, conflict); err != nil {
-		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte meddela personalen om konflikt %d: %v", conflict.ID, err))
+	if err := s.config.Notifier.Digest(ctx, conflicts); err != nil {
+		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte meddela personalen: %v", err))
 		return
 	}
 
-	if err := s.store.MarkConflictNotified(ctx, conflict.ID); err != nil {
-		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte markera konflikt %d som meddelad: %v", conflict.ID, err))
+	for _, conflict := range conflicts {
+		if err := s.store.MarkConflictNotified(ctx, conflict.ID); err != nil {
+			report.Errors = append(report.Errors, fmt.Sprintf("kunde inte markera konflikt %d som meddelad: %v", conflict.ID, err))
+		}
 	}
-
-	time.Sleep(notificationDelay)
 }
 
 // resolveOpenConflict markerar en väntande konflikt som löst när bokningen

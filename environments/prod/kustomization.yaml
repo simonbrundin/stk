@@ -143,6 +143,20 @@ patches:
         name: SYNC_UPDATE_COMMENTS
         value: "true"
 - target:
+    kind: Deployment
+    name: go-api
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: AUTH_REQUIRED
+        value: "true"
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: OIDC_USERINFO_URL
+        value: "https://auth.simonbrundin.com/oidc/v1/userinfo"
+- target:
     kind: Namespace
   patch: |-
     - op: add

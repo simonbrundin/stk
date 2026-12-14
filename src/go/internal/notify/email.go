@@ -10,7 +10,10 @@ import (
 	"github.com/simonbrundin/stk/internal/store"
 )
 
-// EmailNotifier mejlar personalen när en konflikt har upptäckts.
+// maxRows är hur många konflikter mejlet listar innan det sammanfattar.
+const maxRows = 25
+
+// EmailNotifier mejlar personalen ett sammandrag av nya konflikter.
 type EmailNotifier struct {
 	Mailer *mailer.Mailer
 
@@ -18,42 +21,49 @@ type EmailNotifier struct {
 	BaseURL string
 }
 
-// ConflictCreated skickar ett mejl om en ny konflikt.
-func (n *EmailNotifier) ConflictCreated(ctx context.Context, conflict store.Conflict) error {
+// Digest skickar ett mejl med alla konflikter från en körning.
+func (n *EmailNotifier) Digest(ctx context.Context, conflicts []store.Conflict) error {
 	if n.Mailer == nil || !n.Mailer.Enabled() {
 		return nil
 	}
 
-	rec := conflict.Recommendation
+	if len(conflicts) == 0 {
+		return nil
+	}
 
-	subject := fmt.Sprintf("Konflikt: kommunbokning %s %s - %s",
-		conflict.DesiredStart.Format("2 jan"),
-		conflict.DesiredStart.Format("15:04"),
-		conflict.MatchiCourtName)
+	subject := fmt.Sprintf("%d nya konflikter i MATCHi", len(conflicts))
+	if len(conflicts) == 1 {
+		subject = fmt.Sprintf("Konflikt: kommunbokning %s %s - %s",
+			conflicts[0].DesiredStart.Format("2 jan"),
+			conflicts[0].DesiredStart.Format("15:04"),
+			conflicts[0].MatchiCourtName)
+	}
 
 	var body strings.Builder
 
-	body.WriteString("En kommunbokning krockar med en medlems bokning i MATCHi.\n\n")
-	body.WriteString(fmt.Sprintf("Kommunens tid:  %s-%s (%s)\n",
-		conflict.DesiredStart.Format("2006-01-02 15:04"),
-		conflict.DesiredEnd.Format("15:04"),
-		conflict.MatchiCourtName))
-	body.WriteString(fmt.Sprintf("Medlemmens tid: %s-%s",
-		conflict.MemberStart.Format("15:04"),
-		conflict.MemberEnd.Format("15:04")))
-	if conflict.MemberTitle != "" {
-		body.WriteString(" - " + conflict.MemberTitle)
-	}
-	body.WriteString("\n\n")
-
-	if rec.Summary != "" {
-		body.WriteString("Förslag: " + rec.Summary + "\n\n")
-	} else {
-		body.WriteString("Förslag: inget förslag kunde räknas fram.\n\n")
-	}
-
+	body.WriteString(fmt.Sprintf("%d kommunbokningar krockar med MATCHi.\n\n", len(conflicts)))
 	body.WriteString("Kommunen har förtur, men medlemmen får bara flyttas efter att\n")
-	body.WriteString("en anställd godkänt förslaget. Medlemmen kontaktas manuellt.\n")
+	body.WriteString("en anställd godkänt förslaget. Medlemmen kontaktas manuellt.\n\n")
+
+	for i, conflict := range conflicts {
+		if i == maxRows {
+			body.WriteString(fmt.Sprintf("… och %d fler.\n", len(conflicts)-maxRows))
+			break
+		}
+
+		body.WriteString(fmt.Sprintf("- %s %s-%s, %s\n",
+			conflict.DesiredStart.Format("2 jan"),
+			conflict.DesiredStart.Format("15:04"),
+			conflict.DesiredEnd.Format("15:04"),
+			conflict.MatchiCourtName))
+
+		if conflict.MemberTitle != "" {
+			body.WriteString(fmt.Sprintf("  upptagen av: %s\n", conflict.MemberTitle))
+		}
+		if conflict.Recommendation.Summary != "" {
+			body.WriteString(fmt.Sprintf("  förslag: %s\n", conflict.Recommendation.Summary))
+		}
+	}
 
 	if n.BaseURL != "" {
 		body.WriteString("\nGodkänn eller avvisa: " + strings.TrimRight(n.BaseURL, "/") + "/konflikter\n")
