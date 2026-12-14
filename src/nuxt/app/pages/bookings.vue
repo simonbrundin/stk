@@ -129,12 +129,17 @@ interface CourtRow {
 /**
  * Banans namn för jämförelse.
  *
- * MATCHi och kopplingstabellen skriver inte alltid banorna likadant (MATCHi
- * byter namn på dem ibland), så jämförelsen sker utan skiftläge och extra
- * blanksteg.
+ * MATCHi och kopplingstabellen skriver inte alltid banorna likadant: MATCHi
+ * byter namn på dem ibland, och kopplingen kan ha en förklaring i en parentes
+ * ("Coworking (Endast klubben)" mot schemats "Coworking"). Jämförelsen sker
+ * därför utan skiftläge, extra blanksteg och en avslutande parentes.
  */
 function courtKey(name: string): string {
-  return name.replace(/\s+/g, ' ').trim().toLowerCase()
+  return name
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
 }
 
 /** Kommunbokningar som är speglade i MATCHi, per boknings-id. */

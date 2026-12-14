@@ -428,7 +428,7 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 			// Personalen kan redan ha lagt in kommunens bokning för hand.
 			// Täcker den kommunens tid exakt är det samma bokning - då
 			// adopteras den i stället för att bli en konflikt.
-			if slot, ok := matchingBookedSlot(taken, court.MatchiCourtName, start, end); ok {
+			if slot, ok := matchingBookedSlot(taken.Schedule, court.MatchiCourtName, start, end); ok {
 				s.saveBooking(ctx, appointment, court, slot, start, end, report)
 				s.resolveOpenConflict(ctx, appointment, court)
 				report.Adopted++
@@ -502,18 +502,7 @@ func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmar
 		return false
 	}
 
-	taken := &matchi.ErrSlotTaken{CourtName: court.MatchiCourtName, Schedule: schedule}
-	for _, slot := range schedule.Slots {
-		if slot.Free || !strings.EqualFold(slot.CourtName, court.MatchiCourtName) {
-			continue
-		}
-		if !overlapsRange(slot.Start, slot.End, start, end) {
-			continue
-		}
-		taken.Slots = append(taken.Slots, slot)
-	}
-
-	matched, ok := matchingBookedSlot(taken, court.MatchiCourtName, start, end)
+	matched, ok := matchingBookedSlot(schedule, court.MatchiCourtName, start, end)
 	if !ok {
 		return false
 	}
@@ -525,60 +514,84 @@ func (s *Syncer) adoptMatchingBooking(ctx context.Context, appointment actorsmar
 	return true
 }
 
-// matchingBookedSlot hittar en bokning i MATCHi som täcker kommunens tid
-// exakt.
+// matchingBookedSlot hittar en sammanhängande bokning i MATCHi som täcker
+// kommunens tid exakt.
 //
-// MATCHis schema kan ge en bokning flera slotter (en per halvtimme), så
-// slotterna grupperas per boknings-id innan intervallet jämförs.
-func matchingBookedSlot(taken *matchi.ErrSlotTaken, court string, start, end time.Time) (matchi.Slot, bool) {
-	type booking struct {
-		slot matchi.Slot
+// MATCHis schema delar upp tiden i halvtimmar, och personalens manuella
+// "ströbokningar" kan ligga som en egen bokning per halvtimme. Därför byggs
+// sammanhängande följder av bokade slotter ihop, och en sådan följd måste
+// börja och sluta exakt på kommunens tider - annars vore det en medlems
+// bokning som bara delvis överlappar.
+func matchingBookedSlot(schedule *matchi.Schedule, court string, start, end time.Time) (matchi.Slot, bool) {
+	if schedule == nil {
+		return matchi.Slot{}, false
 	}
 
-	groups := map[string]*booking{}
-	order := []string{}
+	slots := make([]matchi.Slot, 0, len(schedule.Slots))
+	for _, slot := range schedule.Slots {
+		if slot.Free || !strings.EqualFold(slot.CourtName, court) {
+			continue
+		}
+		slots = append(slots, slot)
+	}
 
-	for _, slot := range taken.Slots {
-		key := slot.BookingID
-		if key == "" {
-			key = slot.SlotID
+	if len(slots) == 0 {
+		return matchi.Slot{}, false
+	}
+
+	// Sortera på starttid.
+	for i := 1; i < len(slots); i++ {
+		for j := i; j > 0 && slots[j].Start.Before(slots[j-1].Start); j-- {
+			slots[j], slots[j-1] = slots[j-1], slots[j]
+		}
+	}
+
+	// Gå igenom sammanhängande följder och leta efter en som matchar exakt.
+	var run []matchi.Slot = []matchi.Slot{slots[0]}
+
+	flush := func() (matchi.Slot, bool) {
+		first, last := run[0], run[len(run)-1]
+		if !first.Start.Equal(start) || !last.End.Equal(end) {
+			return matchi.Slot{}, false
 		}
 
-		existing, ok := groups[key]
-		if !ok {
-			groups[key] = &booking{slot: matchi.Slot{
-				CourtName: slot.CourtName,
-				SlotID:    slot.SlotID,
-				BookingID: slot.BookingID,
-				Title:     slot.Title,
-				Start:     slot.Start,
-				End:       slot.End,
-			}}
-			order = append(order, key)
+		slotIDs := make([]string, 0, len(run))
+		bookingIDs := make([]string, 0, len(run))
+		for _, slot := range run {
+			slotIDs = append(slotIDs, slot.SlotID)
+			if slot.BookingID != "" && (len(bookingIDs) == 0 || bookingIDs[len(bookingIDs)-1] != slot.BookingID) {
+				bookingIDs = append(bookingIDs, slot.BookingID)
+			}
+		}
+
+		return matchi.Slot{
+			CourtName: first.CourtName,
+			SlotID:    strings.Join(slotIDs, ","),
+			BookingID: strings.Join(bookingIDs, ","),
+			Title:     first.Title,
+			Start:     first.Start,
+			End:       last.End,
+		}, true
+	}
+
+	for i := 1; i < len(slots); i++ {
+		if slots[i].Start.Equal(run[len(run)-1].End) {
+			run = append(run, slots[i])
 			continue
 		}
 
-		if slot.Start.Before(existing.slot.Start) {
-			existing.slot.Start = slot.Start
+		if matched, ok := flush(); ok {
+			return matched, true
 		}
-		if slot.End.After(existing.slot.End) {
-			existing.slot.End = slot.End
-		}
+
+		run = []matchi.Slot{slots[i]}
 	}
 
-	if len(order) != 1 {
-		return matchi.Slot{}, false
+	if matched, ok := flush(); ok {
+		return matched, true
 	}
 
-	found := groups[order[0]].slot
-	if !strings.EqualFold(found.CourtName, court) {
-		return matchi.Slot{}, false
-	}
-	if !found.Start.Equal(start) || !found.End.Equal(end) {
-		return matchi.Slot{}, false
-	}
-
-	return found, true
+	return matchi.Slot{}, false
 }
 
 // saveConflict sparar en bokning som inte kunde speglas i MATCHi för att tiden
@@ -860,7 +873,7 @@ func (s *Syncer) handleOrphans(ctx context.Context, seen map[int64]bool, from, t
 		}
 
 		if booking.MatchiSlotID != "" {
-			if err := s.matchiClient.Cancel(ctx, []string{booking.MatchiSlotID}, false); err != nil {
+			if err := s.matchiClient.Cancel(ctx, strings.Split(booking.MatchiSlotID, ","), false); err != nil {
 				report.Errors = append(report.Errors, fmt.Sprintf("kunde inte avboka %s: %v", booking.MatchiSlotID, err))
 				continue
 			}

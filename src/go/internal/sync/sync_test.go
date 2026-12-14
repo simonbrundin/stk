@@ -1262,10 +1262,11 @@ func TestSyncAdoptsBookingThatAlreadyMatches(t *testing.T) {
 	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
 	end := start.Add(90 * time.Minute)
 
+	// MATCHi kan ha en egen bokning per halvtimme - täckningen avgör.
 	booked := []matchi.Slot{
 		{CourtName: "1. Idrottshall", SlotID: "slot-a", BookingID: "777", Title: "BAB ströbokning", Start: start, End: start.Add(30 * time.Minute)},
-		{CourtName: "1. Idrottshall", SlotID: "slot-b", BookingID: "777", Title: "BAB ströbokning", Start: start.Add(30 * time.Minute), End: start.Add(60 * time.Minute)},
-		{CourtName: "1. Idrottshall", SlotID: "slot-c", BookingID: "777", Title: "BAB ströbokning", Start: start.Add(60 * time.Minute), End: end},
+		{CourtName: "1. Idrottshall", SlotID: "slot-b", BookingID: "778", Title: "BAB ströbokning", Start: start.Add(30 * time.Minute), End: start.Add(60 * time.Minute)},
+		{CourtName: "1. Idrottshall", SlotID: "slot-c", BookingID: "779", Title: "BAB ströbokning", Start: start.Add(60 * time.Minute), End: end},
 	}
 
 	matchiClient := &fakeMatchi{
@@ -1297,11 +1298,54 @@ func TestSyncAdoptsBookingThatAlreadyMatches(t *testing.T) {
 		t.Fatalf("bokningen sparades inte: %v", err)
 	}
 
-	if booking.Status != StatusSynced || booking.MatchiBookingID != "777" {
+	if booking.Status != StatusSynced {
 		t.Errorf("bokningen = %+v", booking)
+	}
+
+	if booking.MatchiSlotID != "slot-a,slot-b,slot-c" {
+		t.Errorf("slot-id = %q, vill ha alla tre", booking.MatchiSlotID)
 	}
 
 	if conflict, _ := db.FindConflict(context.Background(), 1, 11344); conflict != nil {
 		t.Errorf("adoptionen ska inte skapa en konflikt: %+v", conflict)
+	}
+}
+
+// TestSyncDoesNotAdoptWhenCoverageHasAGap kontrollerar att ett glapp mellan
+// bokade halvtimmar inte räknas som kommunens bokning.
+func TestSyncDoesNotAdoptWhenCoverageHasAGap(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+	end := start.Add(90 * time.Minute)
+
+	booked := []matchi.Slot{
+		{CourtName: "1. Idrottshall", SlotID: "slot-a", BookingID: "777", Start: start, End: start.Add(30 * time.Minute)},
+		// 18:30-19:00 är ledig.
+		{CourtName: "1. Idrottshall", SlotID: "slot-c", BookingID: "779", Start: start.Add(60 * time.Minute), End: end},
+	}
+
+	matchiClient := &fakeMatchi{
+		taken: &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: &matchi.Schedule{Slots: booked}},
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Adopted != 0 {
+		t.Errorf("adopted = %d, vill ha 0", report.Adopted)
+	}
+
+	if report.Conflicts != 1 {
+		t.Errorf("conflicts = %d, vill ha 1", report.Conflicts)
 	}
 }
