@@ -7,12 +7,21 @@ INSERT INTO users (email, name, password) VALUES
     ('demo@example.com', 'Demo User', '$2a$10$example.hash')
 ON CONFLICT (email) DO NOTHING;
 
--- Create some audit entries
-INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES
-    (1, 'login', 'session', NULL, '{"ip": "127.0.0.1"}'::jsonb),
-    (2, 'create', 'project', 1, '{"name": "Test Project"}'::jsonb),
-    (3, 'update', 'project', 1, '{"field": "name", "value": "Updated Project"}'::jsonb)
-ON CONFLICT DO NOTHING;
+-- Create some audit entries. audit_log har ingen unik nyckel, så raderna
+-- guardas med NOT EXISTS för att seeds ska gå att köra om.
+INSERT INTO audit_log (user_id, action, entity_type, entity_id, details)
+SELECT u.id, s.action, s.entity_type, s.entity_id, s.details
+FROM (VALUES
+    ('admin@example.com', 'login',  'session', NULL::bigint, '{"ip": "127.0.0.1"}'::jsonb),
+    ('test@example.com',  'create', 'project', 1::bigint,
+     '{"name": "Test Project"}'::jsonb),
+    ('demo@example.com',  'update', 'project', 1::bigint,
+     '{"field": "name", "value": "Updated Project"}'::jsonb)
+) AS s(email, action, entity_type, entity_id, details)
+JOIN users u ON u.email = s.email
+WHERE NOT EXISTS (
+    SELECT 1 FROM audit_log a WHERE a.user_id = u.id AND a.action = s.action
+);
 
 -- Kopplingar mellan kommunens resurser och MATCHis banor.
 -- Matchi-anläggningen "Baldershallen" (id 531) har hallerna 1-5 som

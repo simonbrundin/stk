@@ -1142,6 +1142,7 @@ dev-overlayn.
 | `environments/dev/db/neon.env` | Anslutningssträngar (gitignoras)                |
 | Secret `repo-template-db-neon` | Genereras av kustomize ur `neon.env`           |
 | `environments/dev/db/sync-neon-env.sh` | Genererar pgAdmin-värden ur `neon.env` |
+| Job `db-seeds`        | Kör `seeds.sql` mot Neon (bara dev)                    |
 
 Nycklarna i `neon.env`:
 
@@ -1153,6 +1154,16 @@ Nycklarna i `neon.env`:
 
 Atlas Operator deployar en egen dev-databas-pod i klustret och diffar
 schemat mot Neon - ingen extra databas behövs på Neon.
+
+Neon-projektet **STK** har en branch, `dev` - den används bara av
+dev-miljön (prod kör CNPG i klustret), så branchnamnet säger inget om
+produktionsdata.
+
+Atlas applicerar bara `schema.sql`. `seeds.sql` ligger i ConfigMap:en
+`repo-template-db-schema` och körs av Jobben `db-seeds`
+(`environments/dev/db/seeds-job.yaml`), som väntar tills Atlas skapat
+tabellerna. Seeds är idempotenta. Prod-overlayn tar bort `seeds.sql` ur
+ConfigMap:en och har ingen Job.
 
 Se `environments/dev/db/README.md` för hur man byter databas.
 
