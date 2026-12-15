@@ -9,6 +9,10 @@ import (
 
 // bookingFormFields läser MATCHis uppdateringsformulär för en bokning.
 func (c *Client) bookingFormFields(ctx context.Context, slotID string) (url.Values, error) {
+	if err := c.ensureLogin(ctx); err != nil {
+		return nil, err
+	}
+
 	path := "/facility/booking/bookingForm/s" + slotID
 	query := url.Values{
 		"slotId":    {slotID},
