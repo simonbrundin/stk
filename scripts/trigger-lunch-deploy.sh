@@ -3,12 +3,12 @@
 # Triggar GitHub Actions-workflowet "Deploy lunch page to GitHub Pages"
 # (pages.yaml) via workflow_dispatch.
 #
-# Cronjob på pxe-serven:
-#   0 4 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1
+# Cronjobbet på pxe-serven är avstängt (2026-12-15) eftersom lunchsidan
+# också serveras live på https://stk.simonbrundin.com/lunch. Workflowets
+# egen schedule är också borttagen - skriptet kan köras manuellt vid behov.
 #
-# pxe kör i tidszonen Europe/Stockholm, så 04:00 är 04:00 lokal tid.
-# GitHub Actions egna schemaläggning är UTC-baserad - därför triggas
-# workflowet härifrån i stället.
+# Tidigare cronrad på pxe:
+#   0 4 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1
 #
 # Token: finstark PAT med "Actions: read and write" för repot,
 # lagrad i ~/.config/stk/github-token (0600).

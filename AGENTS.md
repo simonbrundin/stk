@@ -1152,9 +1152,11 @@ cd src/nuxt && NUXT_PAGES_BUILD=true NUXT_APP_BASE_URL=/stk/ \
 > Nuxt-CLI:t via `node node_modules/nuxt/bin/nuxt.mjs`.
 
 `.github/workflows/pages.yaml` kör detta och publicerar till GitHub Pages.
-Schemat (`0 5 * * *`) bygger om sajten varje morgon så att menyn är färsk.
-Dessutom triggas samma workflow (`workflow_dispatch`) av ett cronjob på
-pxe-serven varje måndag kl 04:00 - se "Veckovis lunchdeploy" nedan.
+Schemaläggningen är avstängd (2026-12-15) - varken GitHub Actions
+`schedule` eller pxe-cronjobbet (`workflow_dispatch`) kör längre, eftersom
+lunchsidan också serveras live på https://stk.simonbrundin.com/lunch.
+Workflowet körs bara på push (`src/nuxt/**` eller workflow-filen) eller
+manuell `workflow_dispatch`.
 Sidans data bäddas in i den prerenderade HTML:en (första visningen
 fungerar utan API-anrop). `/lunch` hämtar dessutom den aktuella veckan i
 webbläsaren, se "Hämta menyn i webbläsaren" nedan.
@@ -1281,21 +1283,22 @@ från overlayn, och `environments/base/namespace.yaml` skapar `stk`.
 | `.github/workflows/ci.yaml`         | push till `main`   | Bygger och pushar `nuxt-app`, `go-api`, `rust-api` till GHCR, sätter image-taggarna i `environments/prod/kustomization.yaml` och committar |
 | `.github/workflows/pr-preview.yaml` | PR öppnad/uppdaterad | Bygger samma images med taggen `pr-<NUM>-<sha>` och skapar overlayn `environments/pr/<NUM>/` (base + images + egen HTTPRoute) |
 | `.github/workflows/pr-preview.yaml` | PR stängd          | Tar bort overlayn och uppdaterar `environments/pr/kustomization.yaml`       |
-| `.github/workflows/pages.yaml`      | push/schemalagd    | Hämtar lunchmenyn, bygger statisk sajt och publicerar `/lunch` på GitHub Pages |
+| `.github/workflows/pages.yaml`      | push/manuell       | Hämtar lunchmenyn, bygger statisk sajt och publicerar `/lunch` på GitHub Pages |
 
-### Veckovis lunchdeploy (cronjob på pxe)
+### Veckovis lunchdeploy (cronjob på pxe) - AVSTÄNGD
 
-Veckotrigger för lunchsidan körs från **pxe-serven**, inte från GitHub
-Actions. Anledningen är att GitHub Actions schemaläggning är UTC-baserad
-och kan fördröjas; pxe kör i `Europe/Stockholm` så 04:00 är 04:00 lokal
-tid året om.
+Schemaläggningen är avstängd sedan 2026-12-15: lunchsidan serveras nu
+också live på https://stk.simonbrundin.com/lunch, så inga automatiska
+Pages-byggen behövs. Både pxe-crontab-raden (utkommenterad) och workflowets
+`schedule` (`0 5 * * *`) är borttagna. Workflowet körs bara på push eller
+manuell `workflow_dispatch`.
 
 | Del                        | Plats                                          |
 | -------------------------- | ---------------------------------------------- |
 | Skript                     | `scripts/trigger-lunch-deploy.sh` (i repot)     |
 | Installering på pxe        | `~/bin/trigger-lunch-deploy.sh`                 |
 | Token                      | `~/.config/stk/github-token` (0600, PAT)        |
-| Cronentry                  | `0 4 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1` |
+| Cronentry (avstängd)       | `# 0 4 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1` |
 
 Skriptet POST:ar till
 `/repos/simonbrundin/stk/actions/workflows/pages.yaml/dispatches` med

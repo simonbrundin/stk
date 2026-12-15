@@ -1,11 +1,11 @@
 name: Deploy lunch page to GitHub Pages
 
 # Sidan /lunch byggs statiskt och publiceras på GitHub Pages.
-# Menyn hämtas från matochmat.se vid varje byggning, så schemat kör byggningen
-# varje morgon för att sidan ska vara färsk. Den veckovisa måndagskörningen
-# kl 04:00 svensk tid triggas via workflow_dispatch från pxe-servens cronjob
-# (scripts/trigger-lunch-deploy.sh) - GitHub Actions cron är UTC-baserad och
-# kan fördröjas kraftigt.
+# Menyn hämtas från matochmat.se vid varje byggning.
+#
+# Schemalagda bygget är avstängt (2026-12-15): lunchsidan serveras också
+# live på https://stk.simonbrundin.com/lunch. Workflowet körs bara på push
+# eller manuell workflow_dispatch.
 
 on:
   push:
@@ -13,9 +13,6 @@ on:
     paths:
       - 'src/nuxt/**'
       - '.github/workflows/pages.yaml'
-  schedule:
-    # 06:00 svensk tid (vintertid)
-    - cron: '0 5 * * *'
   workflow_dispatch:
 
 permissions:
