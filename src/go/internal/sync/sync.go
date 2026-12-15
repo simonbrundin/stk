@@ -902,13 +902,11 @@ func (s *Syncer) updateComment(ctx context.Context, appointment actorsmartbook.A
 		return
 	}
 
-	desired := strings.TrimSpace(appointment.Description)
-	if desired == "" {
-		desired = strings.TrimSpace(appointment.Location)
-	}
-	if desired == "" {
+	if strings.TrimSpace(appointment.Description) == "" && strings.TrimSpace(appointment.Location) == "" {
 		return
 	}
+
+	desired := commentFor(appointment)
 
 	details, ok := s.bookingDetails(ctx, slotID)
 	if !ok || strings.TrimSpace(details.Comment) == desired {
@@ -1465,18 +1463,35 @@ func (s *Syncer) closeStaleConflicts(ctx context.Context, seen map[int64]bool, f
 }
 
 // commentFor bygger en kommentar till bokningen i MATCHi.
+//
+// Kommunens beskrivning ser ut som "Ulno AB/Prolympia - Skolidrott", där
+// första delen är den bokande organisationen. Kommentaren kortas till
+// "Synk: <organisation>".
 func commentFor(appointment actorsmartbook.Appointment) string {
-	parts := []string{"Synkad från kommunens bokningssystem"}
-
-	if appointment.Description != "" {
-		parts = append(parts, appointment.Description)
+	organization := organizationFromDescription(appointment.Description)
+	if organization == "" {
+		organization = strings.TrimSpace(appointment.Location)
 	}
 
-	if appointment.Location != "" {
-		parts = append(parts, appointment.Location)
+	if organization == "" {
+		return "Synk"
 	}
 
-	return strings.Join(parts, " - ")
+	return "Synk: " + organization
+}
+
+// descriptionPartSeparator skiljer organisationen från aktiviteten i
+// kommunens beskrivning.
+var descriptionPartSeparator = regexp.MustCompile(`\s+-\s+`)
+
+// organizationFromDescription plockar ut organisationen ur beskrivningen.
+func organizationFromDescription(description string) string {
+	cleaned := strings.Join(strings.Fields(description), " ")
+	if cleaned == "" {
+		return ""
+	}
+
+	return strings.TrimSpace(descriptionPartSeparator.Split(cleaned, 2)[0])
 }
 
 // organizationFilter filtrerar bokningar på organisation.

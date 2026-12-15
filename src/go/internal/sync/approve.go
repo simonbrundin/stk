@@ -135,7 +135,7 @@ func (s *Syncer) bookKommunBooking(ctx context.Context, conflict *store.Conflict
 		Start:      conflict.DesiredStart,
 		End:        conflict.DesiredEnd,
 		CustomerID: s.config.CustomerID,
-		Comment:    "Synkad från kommunens bokningssystem",
+		Comment:    "Synk",
 	})
 	if err != nil {
 		return err

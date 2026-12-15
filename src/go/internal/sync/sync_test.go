@@ -1715,6 +1715,47 @@ func TestSyncAdoptsStaffBookingThatExtendsBeyondKommunTime(t *testing.T) {
 	}
 }
 
+// TestCommentForShortensToOrganization kontrollerar att kommentaren kortas
+// till "Synk: <organisation>".
+func TestCommentForShortensToOrganization(t *testing.T) {
+	tests := []struct {
+		name        string
+		description string
+		location    string
+		want        string
+	}{
+		{
+			name:        "organisation och aktivitet",
+			description: "Ulno AB/Prolympia   - Skolidrott",
+			location:    "Baldershallen 4",
+			want:        "Synk: Ulno AB/Prolympia",
+		},
+		{
+			name:        "bara organisation",
+			description: "Sundsvalls Tennisklubb",
+			location:    "Baldershallen 1",
+			want:        "Synk: Sundsvalls Tennisklubb",
+		},
+		{
+			name:     "fallback till plats",
+			location: "Baldershallen 1",
+			want:     "Synk: Baldershallen 1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := commentFor(actorsmartbook.Appointment{
+				Description: tt.description,
+				Location:    tt.location,
+			})
+			if got != tt.want {
+				t.Errorf("commentFor = %q, vill ha %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestSyncUpdatesCommentToKommunDescription kontrollerar att kommentaren
 // speglas till MATCHi när UPDATE_COMMENTS är på.
 func TestSyncUpdatesCommentToKommunDescription(t *testing.T) {
@@ -1757,7 +1798,7 @@ func TestSyncUpdatesCommentToKommunDescription(t *testing.T) {
 		t.Fatalf("kommentarer = %d, vill ha 1", len(matchiClient.comments))
 	}
 
-	if !strings.HasSuffix(matchiClient.comments[0], "=Bergsåkers Badmintonklubb") {
+	if !strings.HasSuffix(matchiClient.comments[0], "=Synk: Bergsåkers Badmintonklubb") {
 		t.Errorf("kommentar = %q", matchiClient.comments[0])
 	}
 }
@@ -1780,7 +1821,7 @@ func TestSyncLeavesCommentAloneWhenItAlreadyMatches(t *testing.T) {
 	matchiClient := &fakeMatchi{
 		slots:            schedule.Slots,
 		memberCustomerID: DefaultStaffCustomerID,
-		bookingComment:   "Bergsåkers Badmintonklubb",
+		bookingComment:   "Synk: Bergsåkers Badmintonklubb",
 		taken:            &matchi.ErrSlotTaken{CourtName: "1. Idrottshall", Slots: booked, Schedule: schedule},
 	}
 	db := newFakeStore([]store.CourtMapping{testMapping()})
