@@ -71,6 +71,10 @@ type Booking struct {
 	// @Example		2026-11-06T13:00:00+01:00
 	EndTime time.Time `json:"end_time"`
 
+	// @Description	När bokningen först sågs saknas i kommunens system
+	// @Example		2026-12-15T10:00:00Z
+	OrphanSince *time.Time `json:"orphan_since,omitempty"`
+
 	// @Description	Status för bokningen, t.ex. synced eller conflict
 	// @Example		synced
 	Status string `json:"status"`
@@ -149,6 +153,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_start_time ON bookings (start_time);
 CREATE INDEX IF NOT EXISTS idx_bookings_matchi_slot_id ON bookings (matchi_slot_id);
 
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS last_error TEXT NOT NULL DEFAULT '';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS orphan_since TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS conflicts (
     id                     BIGSERIAL PRIMARY KEY,
@@ -284,7 +289,7 @@ func (s *Store) ListCourtMappings(ctx context.Context) ([]CourtMapping, error) {
 func (s *Store) FindBooking(ctx context.Context, kommunAppointmentID, matchiCourtID int64) (*Booking, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT kommun_appointment_id, kommun_resource_id, matchi_court_id, matchi_booking_id,
-		       matchi_slot_id, start_time, end_time, status, last_error, created_at, updated_at
+		       matchi_slot_id, start_time, end_time, status, last_error, orphan_since, created_at, updated_at
 		FROM bookings
 		WHERE kommun_appointment_id = $1 AND matchi_court_id = $2`,
 		kommunAppointmentID, matchiCourtID)
@@ -314,6 +319,7 @@ func (s *Store) UpsertBooking(ctx context.Context, booking Booking) error {
 		              end_time            = EXCLUDED.end_time,
 		              status              = EXCLUDED.status,
 		              last_error          = EXCLUDED.last_error,
+		              orphan_since        = NULL,
 		              updated_at          = NOW()`,
 		booking.KommunAppointmentID, booking.KommunResourceID, booking.MatchiCourtID,
 		booking.MatchiBookingID, booking.MatchiSlotID, booking.StartTime, booking.EndTime, booking.Status, booking.LastError)
@@ -328,7 +334,7 @@ func (s *Store) UpsertBooking(ctx context.Context, booking Booking) error {
 func (s *Store) ListBookingsInRange(ctx context.Context, from, to time.Time) ([]Booking, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT kommun_appointment_id, kommun_resource_id, matchi_court_id, matchi_booking_id,
-		       matchi_slot_id, start_time, end_time, status, last_error, created_at, updated_at
+		       matchi_slot_id, start_time, end_time, status, last_error, orphan_since, created_at, updated_at
 		FROM bookings
 		WHERE start_time < $2 AND end_time > $1
 		ORDER BY start_time`,
@@ -381,6 +387,7 @@ func scanBooking(row rowScanner) (*Booking, error) {
 		&booking.EndTime,
 		&booking.Status,
 		&booking.LastError,
+		&booking.OrphanSince,
 		&booking.CreatedAt,
 		&booking.UpdatedAt,
 	); err != nil {
@@ -392,4 +399,32 @@ func scanBooking(row rowScanner) (*Booking, error) {
 	}
 
 	return &booking, nil
+}
+
+// SetBookingOrphanSince sparar när en bokning först sågs saknas i kommunen.
+func (s *Store) SetBookingOrphanSince(ctx context.Context, kommunAppointmentID, matchiCourtID int64, when time.Time) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE bookings
+		SET orphan_since = COALESCE(orphan_since, $3), updated_at = NOW()
+		WHERE kommun_appointment_id = $1 AND matchi_court_id = $2`,
+		kommunAppointmentID, matchiCourtID, when)
+	if err != nil {
+		return fmt.Errorf("store: set orphan_since: %w", err)
+	}
+
+	return nil
+}
+
+// ClearBookingOrphanSince nollställer orphan_since när bokningen syns igen.
+func (s *Store) ClearBookingOrphanSince(ctx context.Context, kommunAppointmentID, matchiCourtID int64) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE bookings
+		SET orphan_since = NULL, updated_at = NOW()
+		WHERE kommun_appointment_id = $1 AND matchi_court_id = $2`,
+		kommunAppointmentID, matchiCourtID)
+	if err != nil {
+		return fmt.Errorf("store: clear orphan_since: %w", err)
+	}
+
+	return nil
 }

@@ -95,6 +95,8 @@ type Store interface {
 	UpsertSetting(ctx context.Context, key, value, actor string) error
 	ListChanges(ctx context.Context, limit int) ([]store.Change, error)
 	CleanupChangeLog(ctx context.Context, before time.Time) (int64, error)
+	SetBookingOrphanSince(ctx context.Context, kommunAppointmentID, matchiCourtID int64, when time.Time) error
+	ClearBookingOrphanSince(ctx context.Context, kommunAppointmentID, matchiCourtID int64) error
 }
 
 // Notifier meddelar personalen om nya konflikter. Ett sammandrag per
@@ -259,6 +261,10 @@ type Report struct {
 	// @Example		["2026-12-14 17:00-18:30 1. Idrottshall: BAB ströbokning"]
 	Samples []string `json:"samples,omitempty"`
 
+	// @Description	Antal bokningar på dagar då anläggningen är stängd i MATCHi
+	// @Example		0
+	Closed int `json:"closed"`
+
 	// @Description	Antal konflikter som stängdes för att kommunbokningen försvunnit
 	// @Example		0
 	ResolvedConflicts int `json:"resolved_conflicts"`
@@ -327,6 +333,11 @@ func (s *Syncer) execute(ctx context.Context) (*Report, error) {
 	ranges := kommunRanges(appointments, mappings, filter)
 
 	for _, appointment := range appointments {
+		// Alla bokningar som kommunen svarar med räknas som "finns kvar".
+		// Filter och resursmappning styr bara om vi speglar dem - de får
+		// aldrig göra en bokning till orphan.
+		seen[appointment.ID] = true
+
 		courts := mapping.Courts(appointment, mappings)
 		if len(courts) == 0 {
 			report.Skipped++
@@ -337,8 +348,6 @@ func (s *Syncer) execute(ctx context.Context) (*Report, error) {
 			report.Skipped++
 			continue
 		}
-
-		seen[appointment.ID] = true
 
 		start, end := matchi.NormalizeRange(appointment.Start, appointment.End)
 		if !end.After(start) {
@@ -419,6 +428,12 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 
 	schedule, err := s.schedule(ctx, schedules, start)
 	if err != nil {
+		if errors.Is(err, matchi.ErrNoSlots) {
+			// Anläggningen är stängd den dagen - inget att synka.
+			report.Closed++
+			return
+		}
+
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte läsa schemat i MATCHi: %v", err))
 		return
 	}
@@ -696,6 +711,11 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 		Comment:    commentFor(appointment),
 	})
 	if err != nil {
+		if errors.Is(err, matchi.ErrNoSlots) {
+			report.Closed++
+			return
+		}
+
 		var taken *matchi.ErrSlotTaken
 		if errors.As(err, &taken) {
 			// Personalen kan redan ha lagt in kommunens bokning för hand.
@@ -1339,8 +1359,15 @@ func bookedSlots(schedule *matchi.Schedule, court string) []matchi.Slot {
 	return booked
 }
 
+// orphanGracePeriod är hur länge en bokning måste saknas i kommunens svar
+// innan den avbokas i MATCHi. Skyddar mot ett tillfälligt API-glapp.
+const orphanGracePeriod = 30 * time.Minute
+
 // handleOrphans rapporterar bokningar i databasen som inte längre finns i
 // det kommunala systemet, och avbokar dem om det är aktiverat.
+//
+// En bokning avbokas först när den saknats i minst orphanGracePeriod - vid
+// första observationen sparas bara tidpunkten.
 func (s *Syncer) handleOrphans(ctx context.Context, seen map[int64]bool, from, to time.Time, report *Report) {
 	bookings, err := s.store.ListBookingsInRange(ctx, from, to)
 	if err != nil {
@@ -1350,12 +1377,31 @@ func (s *Syncer) handleOrphans(ctx context.Context, seen map[int64]bool, from, t
 
 	for _, booking := range bookings {
 		if seen[booking.KommunAppointmentID] {
+			if booking.OrphanSince != nil {
+				if err := s.store.ClearBookingOrphanSince(ctx, booking.KommunAppointmentID, booking.MatchiCourtID); err != nil {
+					report.Errors = append(report.Errors, fmt.Sprintf("kunde inte nollställa orphan_since: %v", err))
+				}
+			}
+
 			continue
 		}
 
 		report.Orphans++
 
 		if !s.config.RemoveOrphans || s.config.DryRun {
+			continue
+		}
+
+		if booking.OrphanSince == nil {
+			// Första gången den saknas: starta karensen.
+			if err := s.store.SetBookingOrphanSince(ctx, booking.KommunAppointmentID, booking.MatchiCourtID, time.Now()); err != nil {
+				report.Errors = append(report.Errors, fmt.Sprintf("kunde inte markera orphan: %v", err))
+			}
+
+			continue
+		}
+
+		if time.Since(*booking.OrphanSince) < orphanGracePeriod {
 			continue
 		}
 

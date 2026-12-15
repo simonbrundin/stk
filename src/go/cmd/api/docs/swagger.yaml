@@ -297,6 +297,9 @@ definitions:
       matchi_slot_id:
         description: "@Description\tMATCHis slot-id för bokningen\n@Example\t\t4a66b2f0-3177-4c9c-a7a5-3a54e44a9737"
         type: string
+      orphan_since:
+        description: "@Description\tNär bokningen först sågs saknas i kommunens system\n@Example\t\t2026-12-15T10:00:00Z"
+        type: string
       start_time:
         description: "@Description\tStarttid i lokal tid\n@Example\t\t2026-11-06T11:00:00+01:00"
         type: string
@@ -528,6 +531,10 @@ definitions:
       adopted:
         description: "@Description\tAntal bokningar som redan fanns i MATCHi med exakt
           rätt tid och därför adopterades\n@Example\t\t0"
+        type: integer
+      closed:
+        description: "@Description\tAntal bokningar på dagar då anläggningen är stängd
+          i MATCHi\n@Example\t\t0"
         type: integer
       conflicts:
         description: "@Description\tAntal bokningar som inte kunde speglas i MATCHi

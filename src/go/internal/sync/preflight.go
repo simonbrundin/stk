@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -31,6 +32,11 @@ func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appoi
 
 	schedule, err := s.schedule(ctx, schedules, start)
 	if err != nil {
+		if errors.Is(err, matchi.ErrNoSlots) {
+			report.Closed++
+			return
+		}
+
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte läsa schemat i MATCHi: %v", err))
 		return
 	}

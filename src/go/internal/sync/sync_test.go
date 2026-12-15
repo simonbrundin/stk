@@ -46,6 +46,9 @@ type fakeMatchi struct {
 	// failNext gör att nästa Book misslyckas.
 	failNext bool
 
+	// closed gör att schemat svarar att anläggningen är stängd.
+	closed bool
+
 	// memberCustomerID är kund-id:t som BookingDetails svarar med.
 	memberCustomerID int64
 
@@ -68,11 +71,19 @@ type fakeMatchi struct {
 func (f *fakeMatchi) Schedule(context.Context, time.Time) (*matchi.Schedule, error) {
 	f.scheduleCalls++
 
+	if f.closed {
+		return nil, matchi.ErrNoSlots
+	}
+
 	return &matchi.Schedule{Slots: f.slots}, nil
 }
 
 func (f *fakeMatchi) Book(_ context.Context, req matchi.BookRequest) (*matchi.BookingResult, error) {
 	f.booked = append(f.booked, req)
+
+	if f.closed {
+		return nil, matchi.ErrNoSlots
+	}
 
 	if f.taken != nil {
 		return nil, f.taken
@@ -222,6 +233,26 @@ func (f *fakeStore) ListSettingRows(context.Context) ([]store.SettingRow, error)
 	}
 
 	return rows, nil
+}
+
+func (f *fakeStore) SetBookingOrphanSince(_ context.Context, appointmentID, courtID int64, when time.Time) error {
+	key := [2]int64{appointmentID, courtID}
+	booking := f.bookings[key]
+	if booking.OrphanSince == nil {
+		booking.OrphanSince = &when
+		f.bookings[key] = booking
+	}
+
+	return nil
+}
+
+func (f *fakeStore) ClearBookingOrphanSince(_ context.Context, appointmentID, courtID int64) error {
+	key := [2]int64{appointmentID, courtID}
+	booking := f.bookings[key]
+	booking.OrphanSince = nil
+	f.bookings[key] = booking
+
+	return nil
 }
 
 func (f *fakeStore) CleanupChangeLog(_ context.Context, before time.Time) (int64, error) {
@@ -1877,4 +1908,147 @@ func TestSettingsOverridePolicy(t *testing.T) {
 	if report.Skipped != 1 {
 		t.Errorf("skipped = %d, vill ha 1 (organisationsfiltret från settings)", report.Skipped)
 	}
+}
+
+// TestSyncTreatsClosedDayAsSkipped ser till att en stängd dag inte blir ett fel.
+func TestSyncTreatsClosedDayAsSkipped(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+
+	matchiClient := &fakeMatchi{closed: true}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, start.Add(time.Hour), "Sundsvalls Tennisklubb"),
+	}}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 1, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Closed != 1 {
+		t.Errorf("closed = %d, vill ha 1", report.Closed)
+	}
+
+	if len(report.Errors) != 0 {
+		t.Errorf("stängd dag ska inte ge fel: %v", report.Errors)
+	}
+}
+
+// TestOrphanNeedsGracePeriod ser till att en bokning inte avbokas första
+// gången den saknas i kommunens svar.
+func TestOrphanNeedsGracePeriod(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+	end := start.Add(time.Hour)
+
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	if err := db.UpsertBooking(context.Background(), store.Booking{
+		KommunAppointmentID: 1,
+		KommunResourceID:    628,
+		MatchiCourtID:       11344,
+		MatchiSlotID:        "slot-a",
+		MatchiBookingID:     "777",
+		StartTime:           start,
+		EndTime:             end,
+		Status:              StatusSynced,
+	}); err != nil {
+		t.Fatalf("UpsertBooking: %v", err)
+	}
+
+	matchiClient := &fakeMatchi{}
+	syncer := New(&fakeKommun{}, matchiClient, db, Config{Days: 1, CustomerID: 1660773, RemoveOrphans: true}, loc)
+
+	// Första körningen: bokningen saknas, men ska bara markeras.
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Orphans != 1 {
+		t.Errorf("orphans = %d, vill ha 1", report.Orphans)
+	}
+
+	if len(matchiClient.cancel) != 0 {
+		t.Errorf("avbokade första gången: %v", matchiClient.cancel)
+	}
+
+	booking, _ := db.FindBooking(context.Background(), 1, 11344)
+	if booking == nil || booking.OrphanSince == nil {
+		t.Fatalf("orphan_since sparades inte: %+v", booking)
+	}
+
+	// Andra körningen efter karensen: nu ska den avbokas.
+	booking.OrphanSince = ptrTime(time.Now().Add(-time.Hour))
+	db.bookings[[2]int64{1, 11344}] = *booking
+
+	report, err = syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(matchiClient.cancel) == 0 {
+		t.Error("bokningen avbokades inte efter karensen")
+	}
+
+	if _, err := db.FindBooking(context.Background(), 1, 11344); err == nil {
+		existing, _ := db.FindBooking(context.Background(), 1, 11344)
+		if existing != nil {
+			t.Errorf("bokningen finns kvar: %+v", existing)
+		}
+	}
+}
+
+// TestOrphanIgnoresFilteredAppointments ser till att organizationsfiltret inte
+// gör bokningar till orphans.
+func TestOrphanIgnoresFilteredAppointments(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	if err := db.UpsertBooking(context.Background(), store.Booking{
+		KommunAppointmentID: 1,
+		KommunResourceID:    628,
+		MatchiCourtID:       11344,
+		MatchiSlotID:        "slot-a",
+		MatchiBookingID:     "777",
+		StartTime:           start,
+		EndTime:             start.Add(time.Hour),
+		Status:              StatusSynced,
+	}); err != nil {
+		t.Fatalf("UpsertBooking: %v", err)
+	}
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, start.Add(time.Hour), "Annan förening"),
+	}}
+
+	syncer := New(kommun, &fakeMatchi{}, db, Config{
+		Days:               1,
+		CustomerID:         1660773,
+		OrganizationFilter: "Sundsvalls Tennisklubb",
+		RemoveOrphans:      true,
+	}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if report.Orphans != 0 {
+		t.Errorf("orphans = %d, vill ha 0 (organisationsfiltret får inte skapa orphans)", report.Orphans)
+	}
+}
+
+// ptrTime hjälper orphan-testet.
+func ptrTime(value time.Time) *time.Time {
+	return &value
 }

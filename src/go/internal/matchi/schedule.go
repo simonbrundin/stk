@@ -2,6 +2,7 @@ package matchi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -12,6 +13,10 @@ import (
 
 	"golang.org/x/net/html"
 )
+
+// ErrNoSlots betyder att MATCHi inte har något schema för dagen - anläggningen
+// är stängd. Det är inget fel.
+var ErrNoSlots = errors.New("matchi: inga slotter hittades i schemat")
 
 var (
 	// slotTimePattern hittar start- och sluttid i en slots title-attribut.
@@ -145,7 +150,7 @@ func parseSchedule(body string, day time.Time, loc *time.Location) ([]Slot, erro
 	}
 
 	if len(slots) == 0 {
-		return nil, fmt.Errorf("matchi: inga slotter hittades i schemat")
+		return nil, ErrNoSlots
 	}
 
 	return slots, nil
