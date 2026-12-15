@@ -146,6 +146,8 @@ func (f *fakeMatchi) Cancel(_ context.Context, slotIDs []string, refund bool) er
 	return nil
 }
 
+func (f *fakeMatchi) InvalidateSession() {}
+
 func (f *fakeMatchi) EnsureBookingFlags(_ context.Context, slotID string, customerID int64, show bool) (bool, error) {
 	f.flagCalls = append(f.flagCalls, fmt.Sprintf("%s:%d:%t", slotID, customerID, show))
 

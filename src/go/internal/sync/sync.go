@@ -71,6 +71,7 @@ type MatchiClient interface {
 	BookingDetails(ctx context.Context, slotID string) (*matchi.BookingDetails, error)
 	UpdateBookingComment(ctx context.Context, slotID, comment string) error
 	EnsureBookingFlags(ctx context.Context, slotID string, customerID int64, show bool) (bool, error)
+	InvalidateSession()
 }
 
 // Store lagrar kopplingen mellan de båda bokningssystemen.

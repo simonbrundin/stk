@@ -302,6 +302,16 @@ func (c *Client) isAuthenticated(resp *http.Response) bool {
 	return !strings.HasPrefix(target.Path, "/login")
 }
 
+// InvalidateSession markerar sessionen som utgången, så att nästa anrop
+// loggar in igen. Används när ett svar mitt i en körning visar inloggningssidan.
+func (c *Client) InvalidateSession() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.loggedIn = false
+	c.resetSession()
+}
+
 // resetSession tömmer cookie-jarret, så att nästa inloggningsförsök börjar
 // från en ren session.
 func (c *Client) resetSession() {

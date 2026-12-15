@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/simonbrundin/stk/internal/matchi"
 	"github.com/simonbrundin/stk/internal/store"
 )
 
@@ -22,6 +24,28 @@ type MigrationResult struct {
 	Updated   int `json:"updated"`
 	Unchanged int `json:"unchanged"`
 	Errors    int `json:"errors"`
+}
+
+// ensureFlagsWithRetry uppdaterar en bokning och loggar in igen om sessionen
+// hunnit gå ut under den långa körningen.
+func (s *Syncer) ensureFlagsWithRetry(ctx context.Context, slotID string) (bool, error) {
+	var lastErr error
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		changed, err := s.matchiClient.EnsureBookingFlags(ctx, slotID, s.config.StaffCustomerID, true)
+		if err == nil {
+			return changed, nil
+		}
+
+		lastErr = err
+		if !errors.Is(err, matchi.ErrUnauthenticated) {
+			return false, err
+		}
+
+		s.matchiClient.InvalidateSession()
+	}
+
+	return false, lastErr
 }
 
 // MigrateBookingFlags ser till att alla synkade bokningar har personalens kund
@@ -64,7 +88,7 @@ func (s *Syncer) MigrateBookingFlags(ctx context.Context) (*MigrationResult, err
 			for booking := range jobs {
 				slotID := strings.Split(booking.MatchiSlotID, ",")[0]
 
-				changed, err := s.matchiClient.EnsureBookingFlags(ctx, slotID, s.config.StaffCustomerID, true)
+				changed, err := s.ensureFlagsWithRetry(ctx, slotID)
 				atomic.AddInt64(&checked, 1)
 
 				if err != nil {
