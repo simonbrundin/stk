@@ -7,6 +7,7 @@ import { fetchCourtMappings } from '~/composables/useCourtMappings'
 import type { CourtMapping } from '~/composables/useCourtMappings'
 import { fetchLocalBookings } from '~/composables/useLocalBookings'
 import type { LocalBooking } from '~/composables/useLocalBookings'
+import { cancelMatchiBooking } from '~/composables/useMatchiCancel'
 import { linkMatchiBooking } from '~/composables/useMatchiLink'
 import { fetchMatchiSlots } from '~/composables/useMatchiSlots'
 import type { MatchiSlot } from '~/composables/useMatchiSlots'
@@ -76,6 +77,15 @@ const loaded = ref(false)
 /** Blocket som visas i detaljvyn. */
 const selected = ref<Block | null>(null)
 
+/** Om avbokningen väntar på bekräftelse. */
+const cancelConfirmOpen = ref(false)
+
+/** Om en avbokning pågår. */
+const cancelling = ref(false)
+
+/** Felmeddelande från en avbokning. */
+const cancelError = ref<string | null>(null)
+
 /** Bokningar som just bokas i MATCHi. */
 const bookingInProgress = ref<Set<number>>(new Set())
 
@@ -107,6 +117,9 @@ interface Block {
 
   /** MATCHis slot-id för bokningen, används för länken till MATCHi. */
   slotId?: string
+
+  /** Alla MATCHis slot-id:n för blocket, används vid avbokning. */
+  slotIds?: string[]
 
   /** Kundens namn - det som visas i blocket. */
   label: string
@@ -473,10 +486,21 @@ function buildBlocks(court: string, courtSlots: MatchiSlot[]): Block[] {
       last.end === start
     ) {
       last.end = end
+      if (last.slotIds) {
+        last.slotIds.push(slot.slot_id)
+      }
       continue
     }
 
-    blocks.push({ start, end, court, bookingId: bookingID, slotId: slot.slot_id, ...description })
+    blocks.push({
+      start,
+      end,
+      court,
+      bookingId: bookingID,
+      slotId: slot.slot_id,
+      slotIds: slot.slot_id ? [slot.slot_id] : [],
+      ...description,
+    })
   }
 
   return blocks
@@ -502,7 +526,65 @@ function matchiBookingUrl(slotId: string): string {
 /** Öppnar detaljvyn för ett block. */
 function selectBlock(block: Block): void {
   if (block.kind !== 'free') {
+    cancelConfirmOpen.value = false
+    cancelError.value = null
     selected.value = block
+  }
+}
+
+/** Stänger detaljvyn. */
+function closeSelected(): void {
+  if (cancelling.value) {
+    return
+  }
+
+  selected.value = null
+  cancelConfirmOpen.value = false
+  cancelError.value = null
+}
+
+/** Öppnar bekräftelserutan för avbokning. */
+function requestCancel(): void {
+  cancelError.value = null
+  cancelConfirmOpen.value = true
+}
+
+/** Stänger bekräftelserutan utan att avboka. */
+function closeCancelConfirm(): void {
+  if (cancelling.value) {
+    return
+  }
+
+  cancelConfirmOpen.value = false
+  cancelError.value = null
+}
+
+/** Avbokar bokningen i MATCHi och laddar om dygnet. */
+async function confirmCancel(): Promise<void> {
+  const block = selected.value
+  if (!block || !block.slotId) {
+    return
+  }
+
+  const slotIDs = block.slotIds && block.slotIds.length > 0 ? block.slotIds : [block.slotId]
+
+  cancelling.value = true
+  cancelError.value = null
+
+  try {
+    await cancelMatchiBooking({ slot_ids: slotIDs, refund: true })
+    cancelling.value = false
+    closeCancelConfirm()
+    closeSelected()
+    await load()
+  } catch (cause: unknown) {
+    cancelling.value = false
+    const message =
+      cause && typeof cause === 'object' && 'data' in cause
+        ? ((cause as { data?: { error?: string } }).data?.error ?? '')
+        : ''
+
+    cancelError.value = message !== '' ? message : 'Kunde inte avboka bokningen.'
   }
 }
 
@@ -783,9 +865,16 @@ function goToday(): void {
 }
 
 function closeOnEscape(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    selected.value = null
+  if (event.key !== 'Escape' || cancelling.value) {
+    return
   }
+
+  if (cancelConfirmOpen.value) {
+    closeCancelConfirm()
+    return
+  }
+
+  closeSelected()
 }
 
 onMounted(() => {
@@ -909,11 +998,11 @@ onUnmounted(() => {
 
     <ConflictQueue @changed="load" />
 
-    <div v-if="selected" class="modal" @click.self="selected = null">
+    <div v-if="selected" class="modal" @click.self="closeSelected">
       <div class="modal__card" role="dialog" aria-modal="true" aria-label="Bokningsdetaljer">
         <header class="modal__head">
           <h2 class="modal__title">{{ selected.label }}</h2>
-          <button type="button" class="modal__close" aria-label="Stäng" @click="selected = null">×</button>
+          <button type="button" class="modal__close" aria-label="Stäng" @click="closeSelected">×</button>
         </header>
 
         <dl class="modal__facts">
@@ -988,6 +1077,35 @@ onUnmounted(() => {
           <span v-if="bookingError(selected.appointment)" class="modal__error">
             {{ bookingError(selected.appointment) }}
           </span>
+        </footer>
+
+        <footer v-if="selected.slotId" class="modal__foot">
+          <button type="button" class="button button--danger" @click="requestCancel">Avboka i MATCHi</button>
+        </footer>
+      </div>
+    </div>
+
+    <div v-if="selected && cancelConfirmOpen" class="modal modal--confirm" @click.self="closeCancelConfirm">
+      <div class="modal__card" role="alertdialog" aria-modal="true" aria-label="Bekräfta avbokning">
+        <header class="modal__head">
+          <h2 class="modal__title">Avboka bokning?</h2>
+        </header>
+
+        <p class="confirm__text">
+          {{ selected.label }} på {{ selected.court }}, {{ blockTime(selected) }}, avbokas i MATCHi.
+        </p>
+        <p class="confirm__hint">
+          Kommunens bokningssystem påverkas inte. Eventuell betalning återbetalas och inget meddelande skickas
+          till kunden.
+        </p>
+
+        <span v-if="cancelError" class="modal__error">{{ cancelError }}</span>
+
+        <footer class="modal__foot">
+          <button type="button" class="button" :disabled="cancelling" @click="closeCancelConfirm">Avbryt</button>
+          <button type="button" class="button button--danger" :disabled="cancelling" @click="confirmCancel">
+            {{ cancelling ? 'Avbokar…' : 'Avboka' }}
+          </button>
         </footer>
       </div>
     </div>
@@ -1091,6 +1209,16 @@ onUnmounted(() => {
 .button:disabled {
   opacity: 0.6;
   cursor: progress;
+}
+
+.button--danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.button--danger:hover:not(:disabled) {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger);
 }
 
 .notice {
@@ -1259,6 +1387,11 @@ onUnmounted(() => {
   z-index: 50;
 }
 
+.modal--confirm {
+  z-index: 60;
+  background: rgba(10, 26, 92, 0.35);
+}
+
 .modal__card {
   background: var(--color-surface);
   border-radius: var(--radius);
@@ -1333,6 +1466,16 @@ onUnmounted(() => {
   margin: 0;
   color: var(--color-danger);
   font-size: 0.8rem;
+}
+
+.confirm__text {
+  margin: 0 0 0.5rem;
+}
+
+.confirm__hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.85rem;
 }
 
 .block--kommun {
