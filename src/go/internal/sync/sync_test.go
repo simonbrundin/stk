@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,9 @@ type fakeMatchi struct {
 
 	// comments sparar uppdaterade kommentarer.
 	comments []string
+
+	// flagCalls sparar EnsureBookingFlags-anrop.
+	flagCalls []string
 
 	// bookingComment är kommentaren BookingDetails svarar med.
 	bookingComment string
@@ -140,6 +144,12 @@ func (f *fakeMatchi) Cancel(_ context.Context, slotIDs []string, refund bool) er
 	f.refunded = append(f.refunded, refund)
 
 	return nil
+}
+
+func (f *fakeMatchi) EnsureBookingFlags(_ context.Context, slotID string, customerID int64, show bool) (bool, error) {
+	f.flagCalls = append(f.flagCalls, fmt.Sprintf("%s:%d:%t", slotID, customerID, show))
+
+	return true, nil
 }
 
 func (f *fakeMatchi) UpdateBookingComment(_ context.Context, slotID, comment string) error {

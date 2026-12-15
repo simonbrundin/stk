@@ -135,6 +135,26 @@ func run() error {
 		Notifier:           conflictNotifier(),
 	}, kommunClient.Location())
 
+	if os.Getenv("SYNC_MIGRATE_FLAGS") == "true" {
+		result, err := syncer.MigrateBookingFlags(ctx)
+		if err != nil {
+			return err
+		}
+
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+
+		fmt.Println(string(encoded))
+
+		if result.Errors > 0 {
+			return fmt.Errorf("%d bokningar kunde inte uppdateras", result.Errors)
+		}
+
+		return nil
+	}
+
 	report, err := syncer.Run(ctx)
 	if err != nil {
 		return err
