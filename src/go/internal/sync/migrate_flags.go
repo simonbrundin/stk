@@ -15,7 +15,7 @@ import (
 )
 
 // migrateWorkers är hur många bokningar som uppdateras samtidigt.
-const migrateWorkers = 4
+const migrateWorkers = 2
 
 // MigrationResult sammanfattar en flaggmigrering.
 type MigrationResult struct {
@@ -31,7 +31,7 @@ type MigrationResult struct {
 func (s *Syncer) ensureFlagsWithRetry(ctx context.Context, slotID string) (bool, error) {
 	var lastErr error
 
-	for attempt := 1; attempt <= 3; attempt++ {
+	for attempt := 1; attempt <= 5; attempt++ {
 		changed, err := s.matchiClient.EnsureBookingFlags(ctx, slotID, s.config.StaffCustomerID, true)
 		if err == nil {
 			return changed, nil
@@ -43,6 +43,7 @@ func (s *Syncer) ensureFlagsWithRetry(ctx context.Context, slotID string) (bool,
 		}
 
 		s.matchiClient.InvalidateSession()
+		time.Sleep(time.Duration(attempt) * 300 * time.Millisecond)
 	}
 
 	return false, lastErr

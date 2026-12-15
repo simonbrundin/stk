@@ -303,9 +303,17 @@ func (c *Client) isAuthenticated(resp *http.Response) bool {
 
 // InvalidateSession markerar sessionen som utgången, så att nästa anrop
 // loggar in igen. Används när ett svar mitt i en körning visar inloggningssidan.
+//
+// Flera anrop kan misslyckas samtidigt (t.ex. parallella arbetare). Bara en
+// inloggning ska göras: en ny inloggning ogiltigförklarar den föregående,
+// så att alla andra samtidigt pågående anrop skulle slås ut igen.
 func (c *Client) InvalidateSession() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if time.Since(c.loginTime) < 5*time.Second {
+		return
+	}
 
 	c.loggedIn = false
 	c.resetSession()
