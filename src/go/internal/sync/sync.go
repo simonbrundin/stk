@@ -196,6 +196,11 @@ func New(kommun KommunClient, matchiClient MatchiClient, store Store, config Con
 	if config.StaffCustomerID <= 0 {
 		config.StaffCustomerID = DefaultStaffCustomerID
 	}
+	// Bokningarna görs på personalens kund ("BAB ströbokning") när ingen
+	// annan kund angetts.
+	if config.CustomerID <= 0 {
+		config.CustomerID = config.StaffCustomerID
+	}
 	if loc == nil {
 		loc = DefaultLocation()
 	}

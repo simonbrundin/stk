@@ -577,7 +577,6 @@ db, _ := sql.Open("postgres", os.Getenv("DATABASE_URL"))
 | `MATCHI_USERNAME` | - | ✅ | MATCHi-användare (hemligt, i `go-api-secrets`) |
 | `MATCHI_PASSWORD` | - | ✅ | MATCHi-lösenord (hemligt, i `go-api-secrets`) |
 | `MATCHI_TOTP_SECRET` | - | ✅ | Base32-hemligheten bakom kontots engångskod (hemligt, i `go-api-secrets`) |
-| `MATCHI_CUSTOMER_ID` | - | ✅ | MATCHi-kundnummer för synkade kommunbokningar (default: `1660773`) |
 | `MATCHI_LINK_CUSTOMER_ID` | - | ✅ | MATCHi-kundnummer för bokningar via "Boka i MATCHi" (default: `7067`) |
 | `SYNC_DAYS` | - | ✅ | Hur många dagar som speglas (default: `21`) |
 | `SYNC_ORGANIZATION_FILTER` | - | ✅ | Regex som filtrerar vilka bokningar som speglas (tomt = alla) |
@@ -826,8 +825,8 @@ att hitta bokningen. Tiden avrundas till hela och halva timmar, precis som
 vid synkroniseringen.
 
 > **Kund:** bokningen görs på `MATCHI_LINK_CUSTOMER_ID` (default `7067`),
-> alltså medlemskunden - inte på kommunens kund (`MATCHI_CUSTOMER_ID`,
-> "Kommunbokning") som synkroniseringen använder.
+> alltså medlemskunden - inte på personalens kund (`matchi.staff_customer_id`,
+> "BAB ströbokning", 4129789) som synkroniseringen använder för nya bokningar.
 
 På `/bookings` visas en knapp "Boka i MATCHi" på de bokningar som inte är
 bokade i MATCHi, har en koppling i `court_mappings` och ligger i framtiden.
@@ -1210,7 +1209,7 @@ läses en gång per synkkörning och **varje ändring loggas** i `change_log`.
 | `verify.days` | `183` | hur många dygn den dagliga avstämningen täcker |
 | `sync.remove_orphans` | `false` | avboka bokningar som försvunnit ur kommunen |
 | `sync.update_comments` | `false` | spegla kommunens beskrivning till MATCHis kommentar |
-| `matchi.staff_customer_id` | `4129789` | personalens kund ("BAB ströbokning") |
+| `matchi.staff_customer_id` | `4129789` | kund för bokningar som skapas och för att känna igen personalens bokningar ("BAB ströbokning") |
 
 ### Behörighet och inloggning
 

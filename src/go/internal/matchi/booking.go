@@ -118,7 +118,8 @@ func (c *Client) Book(ctx context.Context, req BookRequest) (*BookingResult, err
 	fields.Set("customerId", formatInt(customerID))
 	fields.Set("comments", req.Comment)
 	fields.Set("useRecurrence", "false")
-	fields.Set("showComment", "false")
+	// Kommentaren ska synas som bokningsinformation i MATCHi.
+	fields.Set("showComment", "true")
 	fields.Set("activateMpc", "false")
 	fields.Set("paid", "false")
 	fields.Set("sendNotification", "false")

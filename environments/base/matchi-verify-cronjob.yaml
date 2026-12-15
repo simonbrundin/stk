@@ -90,8 +90,6 @@ spec:
                 # dygnsschema i MATCHi en gång per körning.
                 - name: SYNC_DAYS
                   value: "183"
-                - name: MATCHI_CUSTOMER_ID
-                  value: "1660773"
                 # Tomt filter speglar ALL bokningar for de mappade resurserna.
                 # Satt en regex (t.ex. "Sundsvalls Tennisklubb") for att
                 # begransa vilka organisationers bokningar som hamnar i MATCHi.

@@ -46,6 +46,8 @@ func (c *Client) UpdateBookingComment(ctx context.Context, slotID, comment strin
 	}
 
 	fields.Set("comments", comment)
+	// Checkboxar fångas inte av parseFormFields, så flaggan sätts uttryckligen.
+	fields.Set("showComment", "true")
 
 	_, updateBody, err := c.postForm(ctx, "/facility/booking/book", fields)
 	if err != nil {

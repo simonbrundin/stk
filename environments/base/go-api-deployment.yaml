@@ -86,10 +86,9 @@ spec:
               value: "https://sundsvall.actorsmartbook.se"
             - name: ACTORSMARTBOOK_RESOURCE_FILTER
               value: "628,629,630,631,632,751,633,634,635,636,637"
-            - name: MATCHI_CUSTOMER_ID
-              value: "1660773"
             # Kund-id for bokningar som skapas via "Boka i MATCHi"-knappen.
-            # Synkroniseringen av kommunens bokningar gor MATCHI_CUSTOMER_ID.
+            # Synkroniseringen använder personalens kund
+            # (inställningen matchi.staff_customer_id).
             - name: MATCHI_LINK_CUSTOMER_ID
               value: "7067"
             - name: SYNC_DAYS

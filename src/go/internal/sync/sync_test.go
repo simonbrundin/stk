@@ -2052,3 +2052,32 @@ func TestOrphanIgnoresFilteredAppointments(t *testing.T) {
 func ptrTime(value time.Time) *time.Time {
 	return &value
 }
+
+// TestNewBookingsUseStaffCustomer ser till att bokningar skapas på personalens
+// kund (BAB ströbokning) när ingen annan kund angetts.
+func TestNewBookingsUseStaffCustomer(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 18, 0, 0, 0, loc)
+
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+	matchiClient := &fakeMatchi{}
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, start.Add(time.Hour), "Sundsvalls Tennisklubb"),
+	}}
+
+	// ingen CustomerID angiven - ska falla tillbaka på personalens kund
+	syncer := New(kommun, matchiClient, db, Config{Days: 1}, loc)
+
+	if _, err := syncer.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(matchiClient.booked) != 1 {
+		t.Fatalf("bokade %d gånger, vill ha 1", len(matchiClient.booked))
+	}
+
+	if matchiClient.booked[0].CustomerID != DefaultStaffCustomerID {
+		t.Errorf("kund = %d, vill ha %d (BAB ströbokning)", matchiClient.booked[0].CustomerID, DefaultStaffCustomerID)
+	}
+}
