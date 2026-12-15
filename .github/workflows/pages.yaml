@@ -2,7 +2,10 @@ name: Deploy lunch page to GitHub Pages
 
 # Sidan /lunch byggs statiskt och publiceras på GitHub Pages.
 # Menyn hämtas från matochmat.se vid varje byggning, så schemat kör byggningen
-# varje morgon för att sidan ska vara färsk.
+# varje morgon för att sidan ska vara färsk. Den veckovisa måndagskörningen
+# kl 04:00 svensk tid triggas via workflow_dispatch från pxe-servens cronjob
+# (scripts/trigger-lunch-deploy.sh) - GitHub Actions cron är UTC-baserad och
+# kan fördröjas kraftigt.
 
 on:
   push:

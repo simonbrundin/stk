@@ -1154,8 +1154,10 @@ cd src/nuxt && NUXT_PAGES_BUILD=true NUXT_APP_BASE_URL=/stk/ \
 `.github/workflows/pages.yaml` kör detta och publicerar till GitHub Pages.
 Schemat (`0 5 * * *`) bygger om sajten varje morgon så att menyn är färsk.
 Dessutom triggas samma workflow (`workflow_dispatch`) av ett cronjob på
-pxe-serven varje måndag kl 03:00 - se "Veckovis lunchdeploy" nedan.
-Sidans data bäddas in i den prerenderade HTML:en - ingen runtime-fetch.
+pxe-serven varje måndag kl 04:00 - se "Veckovis lunchdeploy" nedan.
+Sidans data bäddas in i den prerenderade HTML:en (första visningen
+fungerar utan API-anrop). `/lunch` hämtar dessutom den aktuella veckan i
+webbläsaren, se "Hämta menyn från startsidan" ovan.
 
 > **GitHub Pages** måste ha "Source: GitHub Actions" inställt i
 > repoinställningarna, annars deploy-steget misslyckas.
@@ -1170,6 +1172,12 @@ sajten utan backend. Veckor kan bläddras med < och >.
 Hämtningslogiken ligger i `src/nuxt/app/utils/lunchSource.ts` och används av
 både byggskriptet (`scripts/fetch-lunch.ts`) och webbläsaren
 (`app/composables/useLiveLunchMenu.ts`), så att båda tolkar API:t lika.
+
+Även `/lunch` hämtar den aktuella veckan i webbläsaren med samma composable
+(och uppdaterar när sidan visas igen samt var 10:e minut), så att sidan
+alltid visar rätt vecka - även SPA:n i klustret, vars inbyggda `lunch.json`
+bara byggs om vid deploy. Byggtidens meny används bara om den hör till
+samma ISO-vecka.
 
 Att **publicera** menyn (bygga om den statiska sajten) görs av
 GitHub Actions. Körningen sker automatiskt varje morgon kl. 06:00
@@ -1230,6 +1238,14 @@ nekas anropet - kontrollen faller stängt.
 `GET /me` returnerar användare och roller, så att gränssnittet kan visa dem.
 "Logga ut" är en vanlig länk till gatewayens `/logout`.
 
+**Publik sida:** `/lunch` är undantagen från OIDC. I
+`environments/prod/httproute-lunch.yaml` finns en egen HTTPRoute `lunch`
+(utan SecurityPolicy) med mer specifika matchningar än `app`-rutten: Exact
+`/lunch` och `/lunch/`, PathPrefix `/_nuxt`, `/fonts`, `/images` samt Exact
+`/favicon.ico`. De statiska filerna måste vara publika, annars laddar inte
+SPA:n. Resten av appen, `/api` och `/oauth2/callback` ligger kvar bakom
+`stk-oidc`.
+
 > **Zitadel-appen måste tillåta adressen efter utloggning.** Envoy skickar
 > `post_logout_redirect_uri=https://stk.simonbrundin.com/` (roten, inte
 > `/logout`). Zitadel svarar `invalid_request: post_logout_redirect_uri
@@ -1267,7 +1283,7 @@ från overlayn, och `environments/base/namespace.yaml` skapar `stk`.
 
 Veckotrigger för lunchsidan körs från **pxe-serven**, inte från GitHub
 Actions. Anledningen är att GitHub Actions schemaläggning är UTC-baserad
-och kan fördröjas; pxe kör i `Europe/Stockholm` så 03:00 är 03:00 lokal
+och kan fördröjas; pxe kör i `Europe/Stockholm` så 04:00 är 04:00 lokal
 tid året om.
 
 | Del                        | Plats                                          |
@@ -1275,7 +1291,7 @@ tid året om.
 | Skript                     | `scripts/trigger-lunch-deploy.sh` (i repot)     |
 | Installering på pxe        | `~/bin/trigger-lunch-deploy.sh`                 |
 | Token                      | `~/.config/stk/github-token` (0600, PAT)        |
-| Cronentry                  | `0 3 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1` |
+| Cronentry                  | `0 4 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1` |
 
 Skriptet POST:ar till
 `/repos/simonbrundin/stk/actions/workflows/pages.yaml/dispatches` med

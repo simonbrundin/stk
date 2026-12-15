@@ -4,9 +4,9 @@
 # (pages.yaml) via workflow_dispatch.
 #
 # Cronjob på pxe-serven:
-#   0 3 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1
+#   0 4 * * 1 /home/simon/bin/trigger-lunch-deploy.sh >> /home/simon/log/lunch-deploy.log 2>&1
 #
-# pxe kör i tidszonen Europe/Stockholm, så 03:00 är 03:00 lokal tid.
+# pxe kör i tidszonen Europe/Stockholm, så 04:00 är 04:00 lokal tid.
 # GitHub Actions egna schemaläggning är UTC-baserad - därför triggas
 # workflowet härifrån i stället.
 #

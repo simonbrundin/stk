@@ -13,6 +13,7 @@ resources:
 - ./secrets
 - db-backups.yaml
 - httproute.yaml
+- httproute-lunch.yaml
 - security-policy.yaml
 images:
 - name: nuxt-app

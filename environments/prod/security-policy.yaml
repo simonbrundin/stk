@@ -1,5 +1,8 @@
 # OIDC-skydd på stk.simonbrundin.com.
 #
+# Gäller HTTPRoute "app". Undantag: /lunch har en egen publik HTTPRoute
+# (httproute-lunch.yaml) utan SecurityPolicy.
+#
 # Egen Zitadel-klient (appen "stk" i projektet "stk", orgen simon-brundin-ab)
 # i stället för den delade "cluster-ui"-klienten. Projektet har
 # projectRoleCheck=true, så Zitadel utfärdar bara token till användare som

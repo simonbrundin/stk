@@ -69,6 +69,10 @@
         </section>
       </div>
 
+      <p v-if="!days.length && (loading || error)" class="screen__empty">
+        {{ error ?? 'Hämtar menyn…' }}
+      </p>
+
       <img
         class="screen__logo"
         :src="logoSrc"
@@ -81,17 +85,59 @@
 </template>
 
 <script setup lang="ts">
-const menu = useLunchMenu()
+const builtMenu = useLunchMenu()
+const {
+  days: liveDays,
+  loading,
+  error,
+  refresh: refreshLive,
+} = useLiveLunchMenu()
 const runtimeConfig = useRuntimeConfig()
 
+/** Dagens datum i anläggningens tidszon - uppdateras vid varje kontroll. */
+const today = ref(todayInTimeZone())
+
+/** Returnerar sant om datumet hör till den aktuella ISO-veckan. */
+function isCurrentWeek(date: string | undefined): boolean {
+  if (!date) return false
+
+  const week = isoWeekOf(date)
+  const current = isoWeekOf(today.value)
+
+  return week.week === current.week && week.year === current.year
+}
+
+/**
+ * Veckans dagar. Menyn hämtas live från matochmat.se i webbläsaren så att
+ * /lunch alltid visar den nuvarande veckan - även SPA:n i klustret, vars
+ * inbyggda lunch.json bara uppdateras när imagen byggs om.
+ *
+ * Byggtidens meny används bara om den hör till samma vecka (t.ex. vid
+ * förrendering på GitHub Pages); en gammal vecka visas aldrig.
+ */
+const days = computed(() => {
+  if (isCurrentWeek(liveDays.value[0]?.date)) {
+    return liveDays.value
+  }
+
+  if (isCurrentWeek(builtMenu.days[0]?.date)) {
+    return builtMenu.days
+  }
+
+  return []
+})
+
+/** Menyn som visas (restauranginfo från byggtidens meny). */
+const menu = computed(() => ({ ...builtMenu, days: days.value }))
+
 /** ISO-veckan som menyn tillhör, t.ex. 45. */
-const week = computed(() => isoWeekNumber(menu.days[0]?.date ?? ''))
+const week = computed(() => isoWeekNumber(days.value[0]?.date ?? today.value))
 
 /** Logotypen ligger i public/ och måste följa baseURL (t.ex. /stk/). */
 const logoSrc = computed(() => `${runtimeConfig.app.baseURL}images/hovet-logo.png`)
 
 /** Veckans dagar i två kolumner, med soppa och vegetarisk rätt längst ner. */
-const layout = computed(() => buildWeekLayout(menu.days))
+const layout = computed(() => buildWeekLayout(menu.value.days))
 
 /**
  * Skärmen är 1080x1920 px. På smalare skärmar skalas hela skärmen ner,
@@ -103,13 +149,32 @@ function updateScale(): void {
   scale.value = Math.min(1, window.innerWidth / 1080)
 }
 
+/** Hämtar den aktuella veckans meny när sidan är synlig. */
+function refreshCurrentWeek(): void {
+  if (document.visibilityState !== 'visible' || loading.value) return
+
+  today.value = todayInTimeZone()
+  void refreshLive(0)
+}
+
+// En affisch som står kvar över veckogränsen ska byta till den nya veckan.
+const REFRESH_INTERVAL_MS = 10 * 60_000
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+
 onMounted(() => {
   updateScale()
   window.addEventListener('resize', updateScale)
+  document.addEventListener('visibilitychange', refreshCurrentWeek)
+  refreshTimer = setInterval(refreshCurrentWeek, REFRESH_INTERVAL_MS)
+
+  today.value = todayInTimeZone()
+  void refreshLive(0)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', updateScale)
+  document.removeEventListener('visibilitychange', refreshCurrentWeek)
+  if (refreshTimer) clearInterval(refreshTimer)
 })
 </script>
 
@@ -312,6 +377,14 @@ onBeforeUnmount(() => {
   color: var(--lunch-grey);
   font-size: 19px;
   line-height: 1.35;
+}
+
+/* Felmeddelande när menyn varken kunde hämtas eller finns för veckan. */
+.screen__empty {
+  margin: 72px 100px 0;
+  color: var(--lunch-muted);
+  font-size: 21px;
+  font-style: italic;
 }
 
 /* --------------------------------------------------------------- Logotyp */
