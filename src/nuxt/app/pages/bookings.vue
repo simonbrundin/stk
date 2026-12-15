@@ -105,6 +105,9 @@ interface Block {
   kind: 'free' | 'kommun' | 'kommun-utan-matchi' | 'member' | 'conflict'
   bookingId?: string
 
+  /** MATCHis slot-id för bokningen, används för länken till MATCHi. */
+  slotId?: string
+
   /** Kundens namn - det som visas i blocket. */
   label: string
 
@@ -473,7 +476,7 @@ function buildBlocks(court: string, courtSlots: MatchiSlot[]): Block[] {
       continue
     }
 
-    blocks.push({ start, end, court, bookingId: bookingID, ...description })
+    blocks.push({ start, end, court, bookingId: bookingID, slotId: slot.slot_id, ...description })
   }
 
   return blocks
@@ -489,6 +492,11 @@ function blockStyle(block: Block): Record<string, string> {
     left: `${left}%`,
     width: `${Math.max(width, 0.2)}%`,
   }
+}
+
+/** Länken till bokningen i MATCHi. */
+function matchiBookingUrl(slotId: string): string {
+  return `https://www.matchi.se/facility/booking/bookingForm/s${encodeURIComponent(slotId)}?slotId=${encodeURIComponent(slotId)}`
 }
 
 /** Öppnar detaljvyn för ett block. */
@@ -899,6 +907,8 @@ onUnmounted(() => {
       </div>
     </section>
 
+    <ConflictQueue @changed="load" />
+
     <div v-if="selected" class="modal" @click.self="selected = null">
       <div class="modal__card" role="dialog" aria-modal="true" aria-label="Bokningsdetaljer">
         <header class="modal__head">
@@ -924,6 +934,20 @@ onUnmounted(() => {
           <template v-if="selected.bookingId">
             <dt>MATCHi-bokning</dt>
             <dd>{{ selected.bookingId }}</dd>
+          </template>
+
+          <template v-if="selected.slotId">
+            <dt>MATCHi-länk</dt>
+            <dd>
+              <a
+                :href="matchiBookingUrl(selected.slotId)"
+                class="modal__link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Öppna i MATCHi ↗
+              </a>
+            </dd>
           </template>
 
           <template v-if="selected.title">
@@ -975,26 +999,30 @@ onUnmounted(() => {
   max-width: 72rem;
   margin: 0 auto;
   padding: 2.5rem 1.25rem 4rem;
-  color: var(--color-text, #1f2933);
+  color: var(--color-text);
 }
 
 .page__header h1 {
   margin: 0 0 0.25rem;
-  font-size: 1.75rem;
+  color: var(--color-primary);
+  font-family: var(--font-heading);
+  font-size: 1.85rem;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .page__lead {
   margin: 0 0 1.5rem;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .panel {
-  background: var(--color-surface, #fff);
-  border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
   padding: 1.25rem;
   margin-bottom: 1.25rem;
+  box-shadow: var(--shadow);
 }
 
 .panel--grid {
@@ -1010,6 +1038,8 @@ onUnmounted(() => {
 
 .toolbar__day {
   margin-left: auto;
+  color: var(--color-primary);
+  font-family: var(--font-heading);
   font-weight: 600;
   text-transform: capitalize;
 }
@@ -1023,26 +1053,39 @@ onUnmounted(() => {
 .field__label {
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .field__input {
   padding: 0.5rem 0.65rem;
-  border: 1px solid var(--color-border, #cbd5e1);
-  border-radius: 0.5rem;
-  background: var(--color-surface, #fff);
-  color: inherit;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
   font: inherit;
 }
 
+.field__input:focus {
+  border-color: var(--color-accent);
+  outline: 2px solid var(--color-accent-soft);
+  outline-offset: 0;
+}
+
 .button {
-  padding: 0.45rem 0.8rem;
-  border: 1px solid var(--color-border, #cbd5e1);
-  border-radius: 0.5rem;
-  background: var(--color-surface, #fff);
-  color: inherit;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-primary);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
 }
 
 .button:disabled {
@@ -1053,14 +1096,14 @@ onUnmounted(() => {
 .notice {
   margin: 0.75rem 0 0;
   padding: 0.6rem 0.75rem;
-  border-radius: 0.5rem;
-  background: #f8fafc;
-  color: #334155;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  color: var(--color-primary);
 }
 
 .notice--error {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
 }
 
 .legend {
@@ -1071,7 +1114,7 @@ onUnmounted(() => {
   padding: 0;
   list-style: none;
   font-size: 0.8125rem;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .legend li {
@@ -1126,7 +1169,7 @@ onUnmounted(() => {
   position: relative;
   flex: 1;
   height: 1.1rem;
-  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .ruler__mark {
@@ -1134,20 +1177,21 @@ onUnmounted(() => {
   top: 0;
   transform: translateX(-50%);
   font-size: 0.7rem;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .row {
   display: flex;
   align-items: stretch;
   min-width: 48rem;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid #e9eff7;
 }
 
 .row__court {
   width: 12rem;
   flex: none;
   padding: 0.55rem 0.5rem 0.55rem 0;
+  color: var(--color-primary);
   font-weight: 600;
   font-size: 0.85rem;
   overflow: hidden;
@@ -1163,8 +1207,8 @@ onUnmounted(() => {
     to right,
     #fff 0,
     #fff calc(100% / 16 - 1px),
-    #f1f5f9 calc(100% / 16 - 1px),
-    #f1f5f9 calc(100% / 16)
+    #eef3fa calc(100% / 16 - 1px),
+    #eef3fa calc(100% / 16)
   );
 }
 
@@ -1200,14 +1244,14 @@ onUnmounted(() => {
 }
 
 .block--clickable:focus-visible {
-  outline: 2px solid #1d4ed8;
+  outline: 2px solid var(--color-accent);
   outline-offset: 1px;
 }
 
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(10, 26, 92, 0.5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1216,11 +1260,11 @@ onUnmounted(() => {
 }
 
 .modal__card {
-  background: var(--color-surface, #fff);
-  border-radius: 0.75rem;
+  background: var(--color-surface);
+  border-radius: var(--radius);
   padding: 1.25rem 1.5rem;
   width: min(28rem, 100%);
-  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+  box-shadow: 0 20px 45px rgba(10, 26, 92, 0.35);
 }
 
 .modal__head {
@@ -1233,7 +1277,10 @@ onUnmounted(() => {
 
 .modal__title {
   margin: 0;
+  color: var(--color-primary);
+  font-family: var(--font-heading);
   font-size: 1.15rem;
+  font-weight: 600;
 }
 
 .modal__close {
@@ -1242,7 +1289,11 @@ onUnmounted(() => {
   font-size: 1.4rem;
   line-height: 1;
   cursor: pointer;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
+}
+
+.modal__close:hover {
+  color: var(--color-primary);
 }
 
 .modal__facts {
@@ -1254,12 +1305,18 @@ onUnmounted(() => {
 
 .modal__facts dt {
   font-weight: 600;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .modal__facts dd {
   margin: 0;
   word-break: break-word;
+}
+
+.modal__link {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .modal__foot {
@@ -1269,12 +1326,12 @@ onUnmounted(() => {
   gap: 0.6rem;
   margin-top: 1rem;
   padding-top: 0.9rem;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--color-border);
 }
 
 .modal__error {
   margin: 0;
-  color: #b91c1c;
+  color: var(--color-danger);
   font-size: 0.8rem;
 }
 
@@ -1330,7 +1387,7 @@ onUnmounted(() => {
 }
 
 .badge--muted {
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--color-primary-soft);
+  color: var(--color-muted);
 }
 </style>

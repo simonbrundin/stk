@@ -53,30 +53,35 @@ onMounted(() => {
 .container {
   max-width: 600px;
   margin: 2rem auto;
-  padding: 1rem;
-  font-family: system-ui, sans-serif;
+  padding: 1.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 h1 {
-  color: #333;
+  margin-top: 0;
+  color: var(--color-primary);
+  font-family: var(--font-heading);
 }
 
 .loading {
-  color: #666;
+  color: var(--color-muted);
 }
 
 .error {
-  color: #dc2626;
-  background: #fef2f2;
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
   padding: 1rem;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .health-data {
-  background: #f0fdf4;
+  background: var(--color-accent-soft);
   padding: 1rem;
-  border-radius: 8px;
-  border: 1px solid #86efac;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
 }
 
 .health-data p {
@@ -86,14 +91,16 @@ h1 {
 button {
   margin-top: 1rem;
   padding: 0.5rem 1rem;
-  background: #2563eb;
-  color: white;
+  background: var(--color-accent);
+  color: var(--color-white);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-body);
+  font-weight: 600;
   cursor: pointer;
 }
 
 button:hover {
-  background: #1d4ed8;
+  background: var(--color-primary);
 }
 </style>

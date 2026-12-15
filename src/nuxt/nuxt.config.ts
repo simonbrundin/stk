@@ -14,6 +14,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   ssr: pagesBuild, // SPA mode - ingen server-side rendering
   devtools: { enabled: true },
+  css: ['~/assets/css/main.css'],
   future: {
     compatibilityVersion: 4,
   },
@@ -27,6 +28,20 @@ export default defineNuxtConfig({
         {
           rel: 'preload',
           href: `${baseURL}fonts/inter-latin-var.woff2`,
+          as: 'font',
+          type: 'font/woff2',
+          crossorigin: '',
+        },
+        {
+          rel: 'preload',
+          href: `${baseURL}fonts/montserrat-latin-var.woff2`,
+          as: 'font',
+          type: 'font/woff2',
+          crossorigin: '',
+        },
+        {
+          rel: 'preload',
+          href: `${baseURL}fonts/barlow-400-latin.woff2`,
           as: 'font',
           type: 'font/woff2',
           crossorigin: '',
@@ -53,6 +68,26 @@ export default defineNuxtConfig({
             'U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,' +
             'U+2212,U+2215,U+FEFF,U+FFFD;}',
         },
+        {
+          children:
+            "@font-face{font-family:'Montserrat';font-style:normal;font-weight:400 800;" +
+            "font-display:swap;src:url('" +
+            `${baseURL}fonts/montserrat-latin-var.woff2` +
+            "') format('woff2');" +
+            'unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,' +
+            'U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,' +
+            'U+2212,U+2215,U+FEFF,U+FFFD;}',
+        },
+        ...[400, 500, 600, 700].map((weight) => ({
+          children:
+            `@font-face{font-family:'Barlow';font-style:normal;font-weight:${weight};` +
+            `font-display:swap;src:url('` +
+            `${baseURL}fonts/barlow-${weight}-latin.woff2` +
+            `') format('woff2');` +
+            'unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,' +
+            'U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,' +
+            'U+2212,U+2215,U+FEFF,U+FFFD;}',
+        })),
       ],
     },
   },
@@ -72,6 +107,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       apiBase: process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:8080',
+      // Sant i den statiska GitHub Pages-byggningen (där bara /lunch finns).
+      pagesBuild,
     },
   },
 

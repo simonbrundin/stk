@@ -1157,17 +1157,21 @@ Dessutom triggas samma workflow (`workflow_dispatch`) av ett cronjob på
 pxe-serven varje måndag kl 04:00 - se "Veckovis lunchdeploy" nedan.
 Sidans data bäddas in i den prerenderade HTML:en (första visningen
 fungerar utan API-anrop). `/lunch` hämtar dessutom den aktuella veckan i
-webbläsaren, se "Hämta menyn från startsidan" ovan.
+webbläsaren, se "Hämta menyn i webbläsaren" nedan.
 
 > **GitHub Pages** måste ha "Source: GitHub Actions" inställt i
 > repoinställningarna, annars deploy-steget misslyckas.
 
-### Hämta menyn från startsidan
+### Hämta menyn i webbläsaren
 
-Startsidan (`/`) har en knapp **Hämta ny meny** som hämtar veckans meny
-direkt från matochmat.se i webbläsaren. API:t skickar
-`access-control-allow-origin: *`, så det fungerar även på den statiska
-sajten utan backend. Veckor kan bläddras med < och >.
+Den gamla startskärmen (Hovet-menyn med "Hämta ny meny") är borttagen. I
+appen är **Bokningar (`/bookings`) förstasidan** - `/` omdirigeras dit. I
+GitHub Pages-byggningen, där bara `/lunch` publiceras statiskt, omdirigeras
+`/` i stället till `/lunch`.
+
+`/lunch` hämtar den aktuella veckan direkt från matochmat.se i webbläsaren.
+API:t skickar `access-control-allow-origin: *`, så det fungerar även på den
+statiska sajten utan backend.
 
 Hämtningslogiken ligger i `src/nuxt/app/utils/lunchSource.ts` och används av
 både byggskriptet (`scripts/fetch-lunch.ts`) och webbläsaren

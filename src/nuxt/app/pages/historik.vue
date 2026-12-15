@@ -118,25 +118,29 @@ onMounted(() => {
   max-width: 72rem;
   margin: 0 auto;
   padding: 2.5rem 1.25rem 4rem;
-  color: var(--color-text, #1f2933);
+  color: var(--color-text);
 }
 
 .page__header h1 {
   margin: 0 0 0.25rem;
-  font-size: 1.75rem;
+  color: var(--color-primary);
+  font-family: var(--font-heading);
+  font-size: 1.85rem;
+  font-weight: 700;
 }
 
 .page__lead {
   margin: 0 0 1.5rem;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .panel {
-  background: var(--color-surface, #fff);
-  border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
   padding: 1.25rem;
   overflow-x: auto;
+  box-shadow: var(--shadow);
 }
 
 .table {
@@ -147,18 +151,24 @@ onMounted(() => {
 
 .table th {
   text-align: left;
-  font-size: 0.75rem;
+  font-family: var(--font-heading);
+  font-size: 0.7rem;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--color-muted, #64748b);
-  padding: 0.4rem 0.6rem;
-  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  letter-spacing: 0.05em;
+  color: var(--color-muted);
+  padding: 0.5rem 0.6rem;
+  border-bottom: 2px solid var(--color-primary);
 }
 
 .table td {
-  padding: 0.45rem 0.6rem;
-  border-bottom: 1px solid #f1f5f9;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--color-border);
   vertical-align: top;
+}
+
+.table tbody tr:hover {
+  background: var(--color-accent-soft);
 }
 
 .nowrap {
@@ -166,49 +176,50 @@ onMounted(() => {
 }
 
 .muted {
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .badge {
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
-  background: #f1f5f9;
-  color: #334155;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
   font-size: 0.75rem;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .badge--created,
 .badge--adopted {
-  background: #dcfce7;
-  color: #15803d;
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 
 .badge--conflict_opened {
   background: #fee2e2;
-  color: #b91c1c;
+  color: var(--color-danger);
 }
 
 .badge--approved {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-dark);
 }
 
 .badge--setting_changed {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
 }
 
 .notice {
   margin: 0;
   padding: 0.6rem 0.75rem;
-  border-radius: 0.5rem;
-  background: #f8fafc;
-  color: #334155;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  color: var(--color-primary);
 }
 
 .notice--error {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
 }
 </style>

@@ -1,0 +1,93 @@
+/* Globalt designsystem för STK-admin.
+   Huvudfärger: #0A1A5C (mörkblå), #1F73BC (blå) och vit.
+   Typsnitt: Montserrat (rubriker) och Barlow (brödtext/UI) - samma som
+   baldershallen.se/stk/start.
+
+   Allt grundläggande (bakgrund, typografi, box-sizing) är begränsat till
+   .app-shell i app.vue, så att den fristående lunchaffischen (/lunch) inte
+   påverkas. Variablerna i :root är ofarliga - lunchsidan sätter egna färger. */
+
+:root {
+  /* Huvudfärger */
+  --color-primary: #0a1a5c;
+  --color-primary-dark: #071340;
+  --color-primary-soft: #e8eef8;
+  --color-accent: #1f73bc;
+  --color-accent-dark: #155a96;
+  --color-accent-soft: #e7f1fa;
+  --color-white: #fff;
+
+  /* Ytor och text */
+  --color-bg: #f3f6fb;
+  --color-surface: #fff;
+  --color-text: #16213c;
+  --color-muted: #5a6b8c;
+  --color-border: #d6e1ef;
+  --color-border-strong: #b4c7e0;
+
+  /* Semantiska färger (behålls för status, konflikter och schemablock) */
+  --color-success: #15803d;
+  --color-success-bg: #ecfdf3;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-warning: #92400e;
+  --color-warning-bg: #fef3c7;
+
+  /* Typografi */
+  --font-body: 'Barlow', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Montserrat', 'Inter', system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Form */
+  --radius: 0.75rem;
+  --radius-sm: 0.5rem;
+  --shadow: 0 1px 2px rgba(10, 26, 92, 0.06), 0 6px 18px rgba(10, 26, 92, 0.05);
+}
+
+.app-shell {
+  min-height: 100vh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-shell *,
+.app-shell *::before,
+.app-shell *::after {
+  box-sizing: border-box;
+}
+
+.app-shell h1,
+.app-shell h2,
+.app-shell h3,
+.app-shell h4,
+.app-shell h5,
+.app-shell h6 {
+  color: var(--color-primary);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.app-shell a {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.app-shell a:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.app-shell code {
+  font-family: var(--font-mono);
+}
+
+.app-shell :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
