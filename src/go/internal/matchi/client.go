@@ -29,7 +29,6 @@ type Client struct {
 
 	mu        sync.Mutex
 	loggedIn  bool
-	loginErr  error
 	loginTime time.Time
 }
 
