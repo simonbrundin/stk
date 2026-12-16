@@ -20,7 +20,7 @@
 # =============================================================================
 # Stage 1: Builder
 # =============================================================================
-FROM --platform=$BUILDPLATFORM rust:1.99-slim-bookworm AS builder
+FROM rust:1.99-slim-bookworm AS builder
 
 ARG TARGETARCH
 ENV CARGO_TERM_COLOR=always
@@ -30,7 +30,7 @@ WORKDIR /build
 # Cache dependencies: kopiera manifesten först (placeholder-src så att cargo
 # kan parsa manifesten utan den riktiga koden)
 COPY Cargo.toml Cargo.lock ./
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     mkdir -p src && \
     printf 'fn main() {}\n' > src/main.rs && \
     : > src/lib.rs && \
@@ -40,8 +40,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 COPY src ./src
 
 # Bygg statisk binär för arkitekturen som byggs
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/build/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/build/target,sharing=locked \
     set -eux; \
     case "${TARGETARCH:-amd64}" in \
       amd64) target=x86_64-unknown-linux-musl ;; \

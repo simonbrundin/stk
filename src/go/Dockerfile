@@ -54,8 +54,8 @@ ARG TARGETARCH
 # Copy source and build
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    go build -ldflags="-s -w" -trimpath -o /api ./cmd/api && \
-    go build -ldflags="-s -w" -trimpath -o /sync ./cmd/sync
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -trimpath -o /api ./cmd/api && \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -trimpath -o /sync ./cmd/sync
 
 # =============================================================================
 # Stage 2: Runtime - distroless (minimal attack surface)
