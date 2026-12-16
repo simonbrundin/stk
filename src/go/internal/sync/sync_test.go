@@ -68,6 +68,12 @@ type fakeMatchi struct {
 	// taken gör att Book misslyckas med ErrSlotTaken.
 	taken *matchi.ErrSlotTaken
 
+	// bookErr gör att Book misslyckas med det angivna felet.
+	bookErr error
+
+	// moveErr gör att Move misslyckas med det angivna felet.
+	moveErr error
+
 	// scheduleCalls räknar hur många gånger schemat lästes.
 	scheduleCalls int
 }
@@ -91,6 +97,10 @@ func (f *fakeMatchi) Book(_ context.Context, req matchi.BookRequest) (*matchi.Bo
 
 	if f.taken != nil {
 		return nil, f.taken
+	}
+
+	if f.bookErr != nil {
+		return nil, f.bookErr
 	}
 
 	if f.failNext {
@@ -120,6 +130,10 @@ func (f *fakeMatchi) Book(_ context.Context, req matchi.BookRequest) (*matchi.Bo
 
 func (f *fakeMatchi) Move(_ context.Context, req matchi.MoveRequest) (*matchi.BookingResult, error) {
 	f.moved = append(f.moved, req)
+
+	if f.moveErr != nil {
+		return nil, f.moveErr
+	}
 
 	for i := range f.slots {
 		if f.slots[i].SlotID != req.SlotID {
@@ -771,6 +785,131 @@ func TestSyncMovesBackManuallyMovedBookings(t *testing.T) {
 
 	if !matchiClient.moved[0].Start.Equal(start) {
 		t.Errorf("start = %s, vill ha %s", matchiClient.moved[0].Start, start)
+	}
+}
+
+func TestSyncMovesBackConflictIsWarning(t *testing.T) {
+	loc := time.UTC
+	start := time.Date(2026, 11, 6, 11, 0, 0, 0, loc)
+	end := time.Date(2026, 11, 6, 13, 0, 0, 0, loc)
+	movedStart := time.Date(2026, 11, 6, 14, 0, 0, 0, loc)
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+	matchiClient := &fakeMatchi{
+		slots: []matchi.Slot{{
+			CourtName: "1. Idrottshall",
+			SlotID:    "slot-9",
+			BookingID: "999",
+			Start:     movedStart,
+			End:       movedStart.Add(2 * time.Hour),
+		}},
+		moveErr: &matchi.ErrSlotTaken{
+			CourtName: "1. Idrottshall",
+			Slots: []matchi.Slot{{
+				CourtName: "1. Idrottshall",
+				SlotID:    "slot-8",
+				BookingID: "4711",
+				Start:     start,
+				End:       start.Add(2 * time.Hour),
+				Title:     "Anna S.",
+			}},
+		},
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	if err := db.UpsertBooking(context.Background(), store.Booking{
+		KommunAppointmentID: 1,
+		KommunResourceID:    628,
+		MatchiCourtID:       11344,
+		MatchiSlotID:        "slot-9",
+		MatchiBookingID:     "999",
+		StartTime:           start,
+		EndTime:             end,
+	}); err != nil {
+		t.Fatalf("UpsertBooking: %v", err)
+	}
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 21, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(report.Errors) != 0 {
+		t.Fatalf("en väntad MATCHi-konflikt ska inte vara ett tekniskt fel: %v", report.Errors)
+	}
+
+	if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "kunde inte flytta") {
+		t.Fatalf("warnings = %v, vill ha ett flytt-meddelande", report.Warnings)
+	}
+
+	if report.Moved != 0 {
+		t.Errorf("moved = %d, vill ha 0", report.Moved)
+	}
+}
+
+func TestSyncBookScheduleMismatchIsWarning(t *testing.T) {
+	loc := time.UTC
+	start := time.Date(2026, 11, 6, 11, 0, 0, 0, loc)
+	end := time.Date(2026, 11, 6, 13, 0, 0, 0, loc)
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+	matchiClient := &fakeMatchi{
+		bookErr: fmt.Errorf("%w: schemat har 25 fria slotter, förväntade 27", matchi.ErrScheduleMismatch),
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 21, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(report.Errors) != 0 {
+		t.Fatalf("en schemavvikelse ska inte vara ett tekniskt fel: %v", report.Errors)
+	}
+
+	if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "kunde inte boka") {
+		t.Fatalf("warnings = %v, vill ha ett boknings-meddelande", report.Warnings)
+	}
+
+	if report.Created != 0 {
+		t.Errorf("created = %d, vill ha 0", report.Created)
+	}
+}
+
+func TestSyncBookTechnicalErrorIsError(t *testing.T) {
+	loc := time.UTC
+	start := time.Date(2026, 11, 6, 11, 0, 0, 0, loc)
+	end := time.Date(2026, 11, 6, 13, 0, 0, 0, loc)
+
+	kommun := &fakeKommun{appointments: []actorsmartbook.Appointment{
+		testAppointment(1, 628, start, end, "Sundsvalls Tennisklubb"),
+	}}
+	matchiClient := &fakeMatchi{
+		bookErr: errors.New("matchi: bokningen misslyckades: upptagen"),
+	}
+	db := newFakeStore([]store.CourtMapping{testMapping()})
+
+	syncer := New(kommun, matchiClient, db, Config{Days: 21, CustomerID: 1660773}, loc)
+
+	report, err := syncer.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(report.Errors) != 1 {
+		t.Fatalf("errors = %v, vill ha ett tekniskt fel", report.Errors)
+	}
+
+	if len(report.Warnings) != 0 {
+		t.Errorf("warnings = %v, vill ha 0", report.Warnings)
 	}
 }
 

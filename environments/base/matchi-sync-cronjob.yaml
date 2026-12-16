@@ -13,6 +13,9 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 2
+      # Städa färdiga jobb (inklusive misslyckade) efter ett dygn så de inte
+      # ligger kvar och skräpar i namespace:t.
+      ttlSecondsAfterFinished: 86400
       template:
         metadata:
           labels:

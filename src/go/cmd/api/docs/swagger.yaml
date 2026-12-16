@@ -588,6 +588,13 @@ definitions:
       updated:
         description: "@Description\tAntal bokningar där kommentaren i MATCHi uppdaterades\n@Example\t\t0"
         type: integer
+      warnings:
+        description: "@Description\tVäntade MATCHi-konflikter eller schemavvikelser
+          som inte är tekniska fel\n@Example\t\t[\"kunde inte flytta 1. Squash: matchi:
+          tiden är redan bokad på 1. Squash (19:00-19:30)\"]"
+        items:
+          type: string
+        type: array
     type: object
   sync.SettingDefinition:
     properties:

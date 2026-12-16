@@ -146,6 +146,29 @@ func TestParseSchedule(t *testing.T) {
 	}
 }
 
+func TestSlotsInRangeScheduleMismatch(t *testing.T) {
+	loc, err := time.LoadLocation(DefaultLocation)
+	if err != nil {
+		t.Fatalf("load location: %v", err)
+	}
+
+	schedule := &Schedule{Slots: []Slot{{
+		CourtName: "1. Tennis - Vasa Bryggeri",
+		SlotID:    "free-1",
+		Start:     time.Date(2026, 11, 6, 8, 0, 0, 0, loc),
+		End:       time.Date(2026, 11, 6, 8, 30, 0, 0, loc),
+		Free:      true,
+		Bookable:  true,
+	}}}
+
+	_, err = slotsInRange(schedule, "1. Tennis - Vasa Bryggeri",
+		time.Date(2026, 11, 6, 8, 0, 0, 0, loc),
+		time.Date(2026, 11, 6, 9, 0, 0, 0, loc))
+	if !errors.Is(err, ErrScheduleMismatch) {
+		t.Fatalf("felet = %v, vill ha ErrScheduleMismatch", err)
+	}
+}
+
 func TestSlotsInRange(t *testing.T) {
 	loc, err := time.LoadLocation(DefaultLocation)
 	if err != nil {

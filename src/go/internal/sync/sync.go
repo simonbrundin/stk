@@ -282,6 +282,10 @@ type Report struct {
 
 	// @Description	Fel som uppstod under synkroniseringen
 	Errors []string `json:"errors,omitempty"`
+
+	// @Description	Väntade MATCHi-konflikter eller schemavvikelser som inte är tekniska fel
+	// @Example		["kunde inte flytta 1. Squash: matchi: tiden är redan bokad på 1. Squash (19:00-19:30)"]
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // Run synkroniserar det kommunala bokningssystemet mot MATCHi.
@@ -751,6 +755,11 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 			return
 		}
 
+		if errors.Is(err, matchi.ErrScheduleMismatch) {
+			report.Warnings = append(report.Warnings, fmt.Sprintf("kunde inte boka %s: %v", court.MatchiCourtName, err))
+			return
+		}
+
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte boka %s: %v", court.MatchiCourtName, err))
 		return
 	}
@@ -786,6 +795,12 @@ func (s *Syncer) moveBooking(ctx context.Context, appointment actorsmartbook.App
 		CourtName: court.MatchiCourtName,
 	})
 	if err != nil {
+		var taken *matchi.ErrSlotTaken
+		if errors.As(err, &taken) || errors.Is(err, matchi.ErrScheduleMismatch) {
+			report.Warnings = append(report.Warnings, fmt.Sprintf("kunde inte flytta %s: %v", court.MatchiCourtName, err))
+			return
+		}
+
 		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte flytta %s: %v", court.MatchiCourtName, err))
 		return
 	}

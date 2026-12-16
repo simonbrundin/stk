@@ -14,6 +14,11 @@ import (
 // måste logga in igen.
 var ErrUnauthenticated = errors.New("matchi: sessionen har gått ut")
 
+// ErrScheduleMismatch betyder att MATCHis schema inte har de slotter som
+// bokningens tidsintervall kräver - t.ex. för att tiden ligger utanför
+// öppettiderna. Det är en förväntad schemavvikelse, inte ett tekniskt fel.
+var ErrScheduleMismatch = errors.New("matchi: schemat täcker inte tidsintervallet")
+
 // ErrSlotTaken betyder att en eller flera av tiderna i intervallet redan är
 // bokade i MATCHi.
 //
@@ -197,11 +202,19 @@ func (c *Client) Move(ctx context.Context, req MoveRequest) (*BookingResult, err
 
 	target, ok := findSlotAt(schedule, court, start)
 	if !ok {
-		return nil, fmt.Errorf("matchi: ingen slot på %s klockan %s", court, start.Format("15:04"))
+		return nil, fmt.Errorf("%w: ingen slot på %s klockan %s", ErrScheduleMismatch, court, start.Format("15:04"))
 	}
 
 	if !target.Free {
-		return nil, fmt.Errorf("matchi: tiden %s på %s är redan bokad", start.Format("15:04"), court)
+		taken := []Slot{target}
+		for _, slot := range schedule.Slots {
+			if slot.SlotID == target.SlotID || !strings.EqualFold(slot.CourtName, court) || slot.Free || !overlaps(slot, start, end) {
+				continue
+			}
+			taken = append(taken, slot)
+		}
+
+		return nil, &ErrSlotTaken{CourtName: court, Slots: taken, Schedule: schedule}
 	}
 
 	returnURL := fmt.Sprintf("%s/facility/booking/index?date=%s", c.baseURL, day.Format("2006-01-02"))
@@ -288,7 +301,7 @@ func slotsInRange(schedule *Schedule, court string, start, end time.Time) ([]Slo
 			continue
 		}
 		if !slot.Bookable {
-			return nil, fmt.Errorf("matchi: tiden %s-%s på %s är inte bokningsbar", slot.Start.Format("15:04"), slot.End.Format("15:04"), court)
+			return nil, fmt.Errorf("%w: tiden %s-%s på %s är inte bokningsbar", ErrScheduleMismatch, slot.Start.Format("15:04"), slot.End.Format("15:04"), court)
 		}
 		slots = append(slots, slot)
 	}
@@ -298,12 +311,12 @@ func slotsInRange(schedule *Schedule, court string, start, end time.Time) ([]Slo
 	}
 
 	if len(slots) == 0 {
-		return nil, fmt.Errorf("matchi: hittade ingen slot på %s mellan %s och %s", court, start.Format("15:04"), end.Format("15:04"))
+		return nil, fmt.Errorf("%w: hittade ingen slot på %s mellan %s och %s", ErrScheduleMismatch, court, start.Format("15:04"), end.Format("15:04"))
 	}
 
 	expected := int(end.Sub(start) / slotDuration)
 	if len(slots) != expected {
-		return nil, fmt.Errorf("matchi: schemat har %d fria slotter mellan %s och %s, förväntade %d", len(slots), start.Format("15:04"), end.Format("15:04"), expected)
+		return nil, fmt.Errorf("%w: schemat har %d fria slotter mellan %s och %s, förväntade %d", ErrScheduleMismatch, len(slots), start.Format("15:04"), end.Format("15:04"), expected)
 	}
 
 	return slots, nil

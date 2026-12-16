@@ -849,6 +849,12 @@ Efter bokningen laddas dygnet om, så raden blir grön direkt.
 | `matchi-sync` | `*/15 * * * *` | **Ändringsloopen.** Hämtar kommunens bokningar, diffar mot `bookings` och rör bara bokningar som är nya, ändrade eller väntar på retry - MATCHi läses bara för dem. |
 | `matchi-verify` | `0 3 * * *` | **Daglig avstämning** över **sex månader** (`SYNC_DAYS=183`). `SYNC_VERIFY_ALL=true` läser om MATCHi även för oförändrade bokningar, så drift (t.ex. en bokning som tagits bort direkt i MATCHi) upptäcks och lagas. |
 
+Väntade MATCHi-konflikter (tiden är redan bokad, ingen slot i schemat eller
+schemaavvikelse) hamnar i rapportens `warnings` och gör inte att cronjobbet
+misslyckas. Bara tekniska fel (nätverk, inloggning, databas) hamnar i `errors`
+och ger exit 1. Färdiga jobb städas efter ett dygn
+(`ttlSecondsAfterFinished`).
+
 Uppdelningen är det som gör 15-minutersloopen billig: i normalfallet blir det
 noll MATCHi-läsningar, bara ett anrop till kommunens API och en SQL-diff.
 
