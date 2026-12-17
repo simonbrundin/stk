@@ -23,7 +23,7 @@ type EmailNotifier struct {
 }
 
 // BookingCancellation beskriver en kommunbokning som avbokats manuellt via
-// stk, eller som återbokats efter att den saknats i MATCHi.
+// stk eller direkt i MATCHi.
 type BookingCancellation struct {
 	AppointmentID int64
 	CourtName     string
@@ -31,6 +31,10 @@ type BookingCancellation struct {
 	End           time.Time
 	Description   string
 	Actor         string
+
+	// CancelledInMatchi är satt när avbokningen upptäcktes av den dagliga
+	// avstämningen i stället för att ha gjorts via stk.
+	CancelledInMatchi bool
 }
 
 // localTime visar tiden i anläggningens tidszon.
@@ -73,7 +77,7 @@ func (n *EmailNotifier) bookingsLink(body *strings.Builder, start time.Time) {
 }
 
 // BookingCancelled skickar ett mejl när en kommunbokning avbokats manuellt
-// via stk. Bokningen synkas inte tillbaka.
+// via stk eller direkt i MATCHi. Bokningen synkas inte tillbaka.
 func (n *EmailNotifier) BookingCancelled(ctx context.Context, notice BookingCancellation) error {
 	if n == nil || n.Mailer == nil || !n.Mailer.Enabled() {
 		return nil
@@ -83,34 +87,22 @@ func (n *EmailNotifier) BookingCancelled(ctx context.Context, notice BookingCanc
 		formatTimeRange(notice.Start, notice.End), notice.CourtName)
 
 	var body strings.Builder
-	body.WriteString("En kommunbokning har avbokats manuellt via stk.\n")
-	body.WriteString("Bokningen synkas inte tillbaka.\n\n")
+
+	if notice.CancelledInMatchi {
+		subject = fmt.Sprintf("Kommunbokning avbokad i MATCHi: %s, %s",
+			formatTimeRange(notice.Start, notice.End), notice.CourtName)
+		body.WriteString("En kommunbokning har avbokats direkt i MATCHi.\n")
+		body.WriteString("Bokningen markeras som manuellt avbokad och synkas inte tillbaka.\n\n")
+	} else {
+		body.WriteString("En kommunbokning har avbokats manuellt via stk.\n")
+		body.WriteString("Bokningen synkas inte tillbaka.\n\n")
+	}
+
 	bookingLines(&body, notice)
 
 	if notice.Actor != "" {
 		fmt.Fprintf(&body, "Avbokad av: %s\n", notice.Actor)
 	}
-
-	n.bookingsLink(&body, notice.Start)
-
-	return n.Mailer.Send(ctx, subject, body.String())
-}
-
-// BookingRestored skickar ett mejl när den dagliga avstämningen upptäcker att
-// en kommunbokning saknas i MATCHi och bokar tillbaka den.
-func (n *EmailNotifier) BookingRestored(ctx context.Context, notice BookingCancellation) error {
-	if n == nil || n.Mailer == nil || !n.Mailer.Enabled() {
-		return nil
-	}
-
-	subject := fmt.Sprintf("Kommunbokning saknades i MATCHi – återbokad: %s, %s",
-		formatTimeRange(notice.Start, notice.End), notice.CourtName)
-
-	var body strings.Builder
-	body.WriteString("Den dagliga avstämningen hittade inte kommunbokningen i MATCHi.\n")
-	body.WriteString("Bokningen har bokats tillbaka automatiskt.\n\n")
-	bookingLines(&body, notice)
-	body.WriteString("\nAvboka kommunbokningar via stk.simonbrundin.com i stället, så att de inte bokas tillbaka.\n")
 
 	n.bookingsLink(&body, notice.Start)
 

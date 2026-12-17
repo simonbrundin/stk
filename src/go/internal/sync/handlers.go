@@ -12,7 +12,7 @@ import (
 
 // RunSync godoc
 // @Summary		Synka kommunens bokningar till MATCHi
-// @Description	Hämtar bokningarna från det kommunala bokningssystemet för de kommande dagarna och speglar dem i MATCHi. Bokningar som saknas i MATCHi bokas upp och bokningar med ändrad tid flyttas.
+// @Description	Hämtar bokningarna från det kommunala bokningssystemet för de kommande dagarna och speglar dem i MATCHi. Bokningar som saknas i MATCHi bokas upp och bokningar med ändrad tid flyttas. En bokning som avbokats direkt i MATCHi markeras som manuellt avbokad och bokas inte tillbaka.
 // @Tags			sync
 // @Accept			json
 // @Produce		json

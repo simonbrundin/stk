@@ -695,10 +695,13 @@ Spärren gäller **bara den avbokade tiden** (samma start- och sluttid):
   **"Manuellt avbokad"** (detaljvyn visar typen). Knappen **"Boka i MATCHi"**
   finns kvar och bokar tillbaka tiden.
 
-Avbokningar som görs **direkt i MATCHis eget gränssnitt** kan stk inte
-förhindra. De saknar markeringen, så den dagliga avstämningen (som är
-självåterställande) upptäcker att bokningen saknas i MATCHi och bokar tillbaka
-den. Det loggas som `restored` i `change_log` och personalen får ett mejl.
+Avbokningar som görs **direkt i MATCHis eget gränssnitt** upptäcks av den
+dagliga avstämningen: när en synkad bokning saknas i MATCHi markeras den som
+`manually_cancelled` (samma spärr som en avbokning via stk), loggas som
+`manually_cancelled` i `change_log` och personalen får ett mejl. Bokningen
+visas som **"Manuellt avbokad"** och bokas inte tillbaka vid kommande
+synkroniseringar. Ändringsloopen varje 15 min läser inte MATCHi för
+oförändrade bokningar, så upptäckten sker vid den dagliga avstämningen.
 
 ### Tidsnormalisering
 
@@ -833,7 +836,7 @@ synk skickar om.
 
 Samma mejluppsättning används för att meddela när en kommunbokning avbokas
 manuellt via stk och när den dagliga avstämningen upptäcker att en
-kommunbokning saknas i MATCHi och bokar tillbaka den.
+kommunbokning avbokats direkt i MATCHi.
 
 ### Bokning av en enskild kommunbokning i MATCHi
 
@@ -880,7 +883,7 @@ Efter bokningen laddas dygnet om, så raden blir grön direkt.
 | CronJob | Schema | Vad den gör |
 | ------- | ------ | ----------- |
 | `matchi-sync` | `*/15 * * * *` | **Ändringsloopen.** Hämtar kommunens bokningar, diffar mot `bookings` och rör bara bokningar som är nya, ändrade eller väntar på retry - MATCHi läses bara för dem. |
-| `matchi-verify` | `0 3 * * *` | **Daglig avstämning** över **sex månader** (`SYNC_DAYS=183`). `SYNC_VERIFY_ALL=true` läser om MATCHi även för oförändrade bokningar, så drift (t.ex. en bokning som tagits bort direkt i MATCHi) upptäcks och lagas. |
+| `matchi-verify` | `0 3 * * *` | **Daglig avstämning** över **sex månader** (`SYNC_DAYS=183`). `SYNC_VERIFY_ALL=true` läser om MATCHi även för oförändrade bokningar, så drift (t.ex. en bokning som tagits bort direkt i MATCHi) upptäcks; en bokning som saknas i MATCHi markeras då som manuellt avbokad. |
 
 Väntade MATCHi-konflikter (tiden är redan bokad, ingen slot i schemat eller
 schemaavvikelse) hamnar i rapportens `warnings` och gör inte att cronjobbet
@@ -907,15 +910,15 @@ skriver bara rapporten, med `"dry_run": true`. Utan dry run skulle devs
 nästan tomma databas göra att varje kommunbokning sågs som ny och bokades i
 det skarpa MATCHi-kontot.
 
-Synkroniseringen är idempotent och **självåterställande**:
+Synkroniseringen är idempotent:
 
 | Läge i databasen | Läge i MATCHi          | Åtgärd                |
 | ---------------- | --------------------- | --------------------- |
 | saknas           | -                     | bokas                 |
 | finns            | rätt tid              | lämnas orörd           |
 | finns            | manuellt avbokad, samma tid | lämnas orörd     |
-| finns            | annan tid             | flyttas tillbaka       |
-| finns            | saknas                | bokas om (loggas `restored` och mejlas) |
+| finns samt synkad | annan tid             | flyttas tillbaka       |
+| finns samt synkad | saknas                | markeras manuellt avbokad (loggas `manually_cancelled` och mejlas) |
 
 En bokning identifieras med `kommun_appointment_id` + `matchi_court_id`, så
 flera resurser kan peka på samma MATCHi-bana.
@@ -1246,8 +1249,8 @@ rad har `run_id` (grupperar en synkkörning), `actor` (`sync` eller
 | `comment_updated` | kommentaren speglades från kommunen |
 | `conflict_opened` / `conflict_resolved` | ärendet öppnades/stängdes |
 | `orphan_cancelled` | bokning som försvunnit ur kommunen avbokades |
-| `manually_cancelled` | kommunbokning avbokades manuellt via stk |
-| `restored` | kommunbokning saknades i MATCHi och återbokades |
+| `manually_cancelled` | kommunbokning avbokades manuellt via stk eller direkt i MATCHi |
+| `restored` | (tidigare) kommunbokning saknades i MATCHi och återbokades |
 | `approved` / `rejected` / `notified` | personalens beslut |
 | `setting_changed` | en inställning ändrades |
 

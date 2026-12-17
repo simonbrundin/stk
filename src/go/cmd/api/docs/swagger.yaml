@@ -539,6 +539,10 @@ definitions:
         description: "@Description\tAntal bokningar som redan fanns i MATCHi med exakt
           rätt tid och därför adopterades\n@Example\t\t0"
         type: integer
+      cancelled:
+        description: "@Description\tAntal kommunbokningar som avbokats direkt i MATCHi
+          och markerats som manuellt avbokade\n@Example\t\t0"
+        type: integer
       closed:
         description: "@Description\tAntal bokningar på dagar då anläggningen är stängd
           i MATCHi\n@Example\t\t0"
@@ -1239,7 +1243,8 @@ paths:
       - application/json
       description: Hämtar bokningarna från det kommunala bokningssystemet för de kommande
         dagarna och speglar dem i MATCHi. Bokningar som saknas i MATCHi bokas upp
-        och bokningar med ändrad tid flyttas.
+        och bokningar med ändrad tid flyttas. En bokning som avbokats direkt i MATCHi
+        markeras som manuellt avbokad och bokas inte tillbaka.
       produces:
       - application/json
       responses:

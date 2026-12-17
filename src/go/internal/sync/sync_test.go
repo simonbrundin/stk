@@ -1093,7 +1093,6 @@ func TestSyncDryRunMakesNoChanges(t *testing.T) {
 type fakeNotifier struct {
 	digests   [][]store.Conflict
 	cancelled []notify.BookingCancellation
-	restored  []notify.BookingCancellation
 }
 
 func (f *fakeNotifier) Digest(_ context.Context, conflicts []store.Conflict) error {
@@ -1104,12 +1103,6 @@ func (f *fakeNotifier) Digest(_ context.Context, conflicts []store.Conflict) err
 
 func (f *fakeNotifier) BookingCancelled(_ context.Context, notice notify.BookingCancellation) error {
 	f.cancelled = append(f.cancelled, notice)
-
-	return nil
-}
-
-func (f *fakeNotifier) BookingRestored(_ context.Context, notice notify.BookingCancellation) error {
-	f.restored = append(f.restored, notice)
 
 	return nil
 }
@@ -2423,8 +2416,8 @@ func TestSyncResyncsManuallyCancelledWhenTimeChanges(t *testing.T) {
 		t.Errorf("tid = %s-%s, vill ha %s-%s", booking.StartTime, booking.EndTime, newStart, newEnd)
 	}
 
-	if len(notifier.restored) != 0 {
-		t.Errorf("en flyttad bokning ska inte räknas som återställd: %+v", notifier.restored)
+	if len(notifier.cancelled) != 0 {
+		t.Errorf("en flyttad bokning ska inte räknas som avbokad: %+v", notifier.cancelled)
 	}
 }
 
@@ -2476,7 +2469,7 @@ func TestSyncOrphanSkipsManuallyCancelledBooking(t *testing.T) {
 	}
 }
 
-func TestSyncRestoresMissingBookingAndNotifies(t *testing.T) {
+func TestSyncMarksBookingCancelledInMatchi(t *testing.T) {
 	loc := time.UTC
 	start := time.Date(2026, 11, 6, 11, 0, 0, 0, loc)
 	end := time.Date(2026, 11, 6, 13, 0, 0, 0, loc)
@@ -2502,7 +2495,8 @@ func TestSyncRestoresMissingBookingAndNotifies(t *testing.T) {
 	}
 
 	// En bokning som avbokats direkt i MATCHi (utan markering via stk)
-	// bokas tillbaka av avstämningen, loggas och meddelas personalen.
+	// markeras som manuellt avbokad, loggas och meddelas personalen i
+	// stället för att bokas tillbaka.
 	syncer := New(kommun, matchiClient, db, Config{Days: 21, CustomerID: 1660773, VerifyAll: true, Notifier: notifier}, loc)
 
 	report, err := syncer.Run(context.Background())
@@ -2510,12 +2504,12 @@ func TestSyncRestoresMissingBookingAndNotifies(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if report.Created != 1 {
-		t.Fatalf("created = %d, vill ha 1", report.Created)
+	if report.Cancelled != 1 {
+		t.Fatalf("cancelled = %d, vill ha 1", report.Cancelled)
 	}
 
-	if len(matchiClient.booked) != 1 {
-		t.Fatalf("bokade %d gånger, vill ha 1", len(matchiClient.booked))
+	if report.Created != 0 || len(matchiClient.booked) != 0 {
+		t.Fatalf("bokningen bokades tillbaka: created=%d booked=%d", report.Created, len(matchiClient.booked))
 	}
 
 	booking, err := db.FindBooking(context.Background(), 1, 11344)
@@ -2523,27 +2517,44 @@ func TestSyncRestoresMissingBookingAndNotifies(t *testing.T) {
 		t.Fatalf("bokningen: %v", err)
 	}
 
-	if booking.Status != StatusSynced {
-		t.Errorf("status = %q, vill ha %q", booking.Status, StatusSynced)
+	if booking.Status != StatusManuallyCancelled {
+		t.Errorf("status = %q, vill ha %q", booking.Status, StatusManuallyCancelled)
 	}
 
-	restoredLog := false
+	cancelledLog := false
 	for _, change := range db.changes {
-		if change.Action == store.ActionRestored && change.KommunAppointmentID == 1 {
-			restoredLog = true
+		if change.Action == store.ActionManuallyCancelled && change.KommunAppointmentID == 1 {
+			cancelledLog = true
 		}
 	}
 
-	if !restoredLog {
-		t.Errorf("ändringsloggen saknar återställningen: %+v", db.changes)
+	if !cancelledLog {
+		t.Errorf("ändringsloggen saknar avbokningen: %+v", db.changes)
 	}
 
-	if len(notifier.restored) != 1 {
-		t.Fatalf("personal meddelades %d gånger, vill ha 1", len(notifier.restored))
+	if len(notifier.cancelled) != 1 {
+		t.Fatalf("personal meddelades %d gånger, vill ha 1", len(notifier.cancelled))
 	}
 
-	notice := notifier.restored[0]
+	notice := notifier.cancelled[0]
 	if notice.AppointmentID != 1 || notice.CourtName != "1. Idrottshall" || !notice.Start.Equal(start) || !notice.End.Equal(end) {
 		t.Errorf("notisen = %+v", notice)
+	}
+
+	if !notice.CancelledInMatchi {
+		t.Error("notisen anger inte att avbokningen gjorts i MATCHi")
+	}
+
+	// Nästa körning, både ändringsloopen och den dagliga avstämningen, ska
+	// lämna den manuellt avbokade bokningen orörd.
+	for _, verify := range []bool{false, true} {
+		next := New(kommun, matchiClient, db, Config{Days: 21, CustomerID: 1660773, VerifyAll: verify}, loc)
+		if _, err := next.Run(context.Background()); err != nil {
+			t.Fatalf("andra körningen (verify=%t): %v", verify, err)
+		}
+	}
+
+	if len(matchiClient.booked) != 0 || len(matchiClient.moved) != 0 {
+		t.Fatal("en avbokad bokning i MATCHi ska inte bokas tillbaka")
 	}
 }

@@ -875,7 +875,7 @@
         },
         "/sync": {
             "post": {
-                "description": "Hämtar bokningarna från det kommunala bokningssystemet för de kommande dagarna och speglar dem i MATCHi. Bokningar som saknas i MATCHi bokas upp och bokningar med ändrad tid flyttas.",
+                "description": "Hämtar bokningarna från det kommunala bokningssystemet för de kommande dagarna och speglar dem i MATCHi. Bokningar som saknas i MATCHi bokas upp och bokningar med ändrad tid flyttas. En bokning som avbokats direkt i MATCHi markeras som manuellt avbokad och bokas inte tillbaka.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1605,6 +1605,10 @@
             "properties": {
                 "adopted": {
                     "description": "@Description\tAntal bokningar som redan fanns i MATCHi med exakt rätt tid och därför adopterades\n@Example\t\t0",
+                    "type": "integer"
+                },
+                "cancelled": {
+                    "description": "@Description\tAntal kommunbokningar som avbokats direkt i MATCHi och markerats som manuellt avbokade\n@Example\t\t0",
                     "type": "integer"
                 },
                 "closed": {
