@@ -6,7 +6,9 @@ kind: Cluster
 metadata:
   name: stk-db
 spec:
-  instances: 1
+  # Tre instanser ger HA: en primary och två standbys; backupen (target
+  # prefer-standby) tas på en replik.
+  instances: 3
 
   postgresql:
     parameters:
