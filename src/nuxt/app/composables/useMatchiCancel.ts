@@ -2,7 +2,9 @@
  * Klient för att avboka en bokning i MATCHi.
  *
  * Avbokningen görs bara i MATCHi - kommunens bokningssystem påverkas inte.
- * Ingen notis skickas till kunden, medlemmen kontaktas manuellt.
+ * Avbokas en kommunbokning markeras den som manuellt avbokad så att synken
+ * inte bokar tillbaka den. Ingen notis skickas till kunden, medlemmen
+ * kontaktas manuellt.
  */
 
 /** En begäran om att avboka bokningar i MATCHi. */
@@ -11,6 +13,10 @@ export interface CancelBookingRequest {
   slot_ids: string[]
   /** Ge kunden full återbetalning. */
   refund?: boolean
+  /** Kommunbokningens id när en kommunbokning avbokas. */
+  appointment_id?: number
+  /** MATCHis id för banan/salen som bokningen ligger på. */
+  matchi_court_id?: number
 }
 
 /** Avbokar en eller flera bokningar i MATCHi. */

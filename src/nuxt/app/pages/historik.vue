@@ -25,6 +25,8 @@ const actionLabels: Record<string, string> = {
   rejected: 'Avvisad',
   notified: 'Medlem meddelad',
   orphan_cancelled: 'Avbokad (borta ur kommunen)',
+  manually_cancelled: 'Manuellt avbokad',
+  restored: 'Återbokad efter extern avbokning',
   setting_changed: 'Inställning ändrad',
 }
 

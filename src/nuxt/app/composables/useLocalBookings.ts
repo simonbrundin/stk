@@ -3,7 +3,9 @@
  *
  * Tabellen innehåller de bokningar som synkroniseringen har kopplat mellan
  * det kommunala systemet och MATCHi. Bokningar med status "conflict" är
- * sådana där MATCHi-tiden redan är bokad av någon annan.
+ * sådana där MATCHi-tiden redan är bokad av någon annan. Bokningar med
+ * status "manually_cancelled" har avbokats manuellt via stk och synkas inte
+ * tillbaka.
  */
 
 /** En bokning i den lokala speglingen. */
@@ -20,7 +22,7 @@ export interface LocalBooking {
   start_time: string
   /** Sluttid för kommunens bokning (RFC3339). */
   end_time: string
-  /** "synced" eller "conflict". */
+  /** "synced", "conflict" eller "manually_cancelled". */
   status: string
   /** Beskrivning av konflikten, när status är "conflict". */
   last_error?: string

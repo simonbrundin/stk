@@ -9,17 +9,19 @@ import (
 
 // Ändringstyper i change_log.
 const (
-	ActionCreated          = "created"
-	ActionAdopted          = "adopted"
-	ActionMoved            = "moved"
-	ActionCommentUpdated   = "comment_updated"
-	ActionConflictOpened   = "conflict_opened"
-	ActionConflictResolved = "conflict_resolved"
-	ActionApproved         = "approved"
-	ActionRejected         = "rejected"
-	ActionNotified         = "notified"
-	ActionOrphanCancelled  = "orphan_cancelled"
-	ActionSettingChanged   = "setting_changed"
+	ActionCreated           = "created"
+	ActionAdopted           = "adopted"
+	ActionMoved             = "moved"
+	ActionCommentUpdated    = "comment_updated"
+	ActionConflictOpened    = "conflict_opened"
+	ActionConflictResolved  = "conflict_resolved"
+	ActionApproved          = "approved"
+	ActionRejected          = "rejected"
+	ActionNotified          = "notified"
+	ActionOrphanCancelled   = "orphan_cancelled"
+	ActionManuallyCancelled = "manually_cancelled"
+	ActionRestored          = "restored"
+	ActionSettingChanged    = "setting_changed"
 )
 
 // Change är en rad i ändringsloggen.

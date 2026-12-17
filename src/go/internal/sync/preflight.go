@@ -24,6 +24,11 @@ func (s *Syncer) preflight(ctx context.Context, appointment actorsmartbook.Appoi
 		return
 	}
 
+	if isManuallyCancelled(existing, start, end) {
+		report.Skipped++
+		return
+	}
+
 	if existing != nil && existing.Status == StatusSynced &&
 		existing.StartTime.Equal(start) && existing.EndTime.Equal(end) {
 		report.Unchanged++

@@ -241,7 +241,6 @@ func main() {
 	r.GET("/matchi/slots", matchi.ListSlots(matchiClient))
 	r.POST("/matchi/bookings", matchi.CreateBooking(matchiClient))
 	r.POST("/matchi/bookings/move", matchi.MoveBooking(matchiClient))
-	r.POST("/matchi/bookings/cancel", matchi.CancelBooking(matchiClient))
 
 	// Behörighet för ändrande endpoints. Gatewayen sätter X-Access-Token;
 	// i dev (utan gateway) är kontrollen avstängd.
@@ -300,6 +299,8 @@ func main() {
 		)
 		r.GET("/matchi/bookings", occupancy.ListBooked(occupancyService))
 
+		notifier := conflictNotifier()
+
 		// Synkronisering av kommunens bokningar till MATCHi
 		syncer := sync.New(
 			actorsmartbookClient,
@@ -316,7 +317,7 @@ func main() {
 				Preflight:          os.Getenv("SYNC_PREFLIGHT") == "true",
 				StaffCustomerID:    int64(envInt("MATCHI_STAFF_CUSTOMER_ID", int(sync.DefaultStaffCustomerID))),
 				UpdateComments:     os.Getenv("SYNC_UPDATE_COMMENTS") == "true",
-				Notifier:           conflictNotifier(),
+				Notifier:           notifier,
 				InvalidateCache:    occupancyService.Invalidate,
 			},
 			actorsmartbookClient.Location(),
@@ -333,6 +334,11 @@ func main() {
 		r.POST("/conflicts/:id/approve", requireAdmin(admin), sync.ApproveConflict(syncer))
 		r.POST("/conflicts/:id/reject", requireAdmin(admin), sync.RejectConflict(syncer))
 		r.POST("/conflicts/:id/notified", requireAdmin(admin), sync.MarkConflictNotified(syncer))
+
+		// Avbokning av en bokning i MATCHi. Avbokas en kommunbokning markeras
+		// den som manuellt avbokad i databasen så att synken inte bokar
+		// tillbaka den, och personalen meddelas via mejl.
+		r.POST("/matchi/bookings/cancel", sync.CancelBooking(matchiClient, bookingStore, notifier, occupancyService.Invalidate))
 
 		// Bokning av en enskild kommunbokning i MATCHi. Cachen töms så att
 		// den nya bokningen syns direkt i jämförelsen.

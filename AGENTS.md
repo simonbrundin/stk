@@ -630,7 +630,7 @@ Smartbook) till MATCHi, där klubbens medlemmar bokar banor.
 | `GET /matchi/bookings`      | Skrivläsande jämförelse: kommunbokningar som även är bokade i MATCHi |
 | `POST /matchi/bookings`     | Boka en bana                                         |
 | `POST /matchi/bookings/move`| Flytta en bokning                                    |
-| `POST /matchi/bookings/cancel` | Avboka en bokning                                 |
+| `POST /matchi/bookings/cancel` | Avboka en bokning; kommunbokningar markeras manuellt avbokade |
 | `POST /matchi/bookings/link`| Boka en kommunbokning i MATCHi och spara kopplingen  |
 | `GET /bookings`             | Lokal spegel av synkade bokningar                    |
 | `GET/POST /court-mappings`  | Koppling kommunresurs ↔ MATCHi-bana                   |
@@ -673,6 +673,33 @@ MATCHis avbokningsformulär erbjuder tre val för `refundOption`:
 satt och `NO_REFUND` annars. `sendNotification` är alltid `false` - medlemmen
 kontaktas manuellt.
 
+### Manuell avbokning via stk
+
+`/bookings` har knappen **"Avboka i MATCHi"** i detaljvyn för alla bokade
+block. Avbokas en kommunbokning skickar klienten även med `appointment_id`
+och `matchi_court_id` till `POST /matchi/bookings/cancel`. Efter att
+MATCHi-avbokningen lyckats sätter API:t `bookings.status = manually_cancelled`
+och loggar `manually_cancelled` i `change_log` med den inloggade användaren.
+Personalens mejl (samma SMTP-inställningar som konfliktnotiserna) får ett
+meddelande om avbokningen.
+
+Spärren gäller **bara den avbokade tiden** (samma start- och sluttid):
+
+- Synkroniseringen hoppar över raden så länge kommunens tid är oförändrad
+  (både i ändringsloopen och i den dagliga avstämningen).
+- Flyttar kommunen bokningen till en ny tid synkas den nya tiden normalt och
+  statusen blir `synced` igen.
+- Raden får ligga kvar även om kommunbokningen försvinner; `handleOrphans`
+  hoppar över den.
+- I `/bookings` visas bokningen som ett gult streckat block med etiketten
+  **"Manuellt avbokad"** (detaljvyn visar typen). Knappen **"Boka i MATCHi"**
+  finns kvar och bokar tillbaka tiden.
+
+Avbokningar som görs **direkt i MATCHis eget gränssnitt** kan stk inte
+förhindra. De saknar markeringen, så den dagliga avstämningen (som är
+självåterställande) upptäcker att bokningen saknas i MATCHi och bokar tillbaka
+den. Det loggas som `restored` i `change_log` och personalen får ett mejl.
+
 ### Tidsnormalisering
 
 Starttid avrundas **nedåt** till närmaste halvtimme och sluttid **uppåt**, så
@@ -688,7 +715,7 @@ samma dygn.
 | Färg | Betyder |
 | ---- | ------- |
 | Grön | Kommunbokning som är speglad i MATCHi (`bookings.status = synced`) |
-| Gul (streckad) | Kommunbokning som ännu **inte** är bokad i MATCHi |
+| Gul (streckad) | Kommunbokning som ännu **inte** är bokad i MATCHi (etiketten visar **Manuellt avbokad** om den avbokats via stk) |
 | Grå | Medlemsbokning - etiketten är kundens namn |
 | Röd | Konflikt: medlemmens bokning ligger i vägen för en kommunbokning |
 | Vit | Ledig tid |
@@ -724,7 +751,9 @@ grönt eller gult, så dagsvyn och schemat kan inte säga olika saker.
 Kommunbokningar som **inte** är bokade i MATCHi ritas som **gula, streckade
 block** på sin banas rad i schemat (och på en egen rad när resursen saknar
 koppling i `court_mappings`). Det finns alltså ingen lista under schemat -
-allt syns i dagsvyn.
+allt syns i dagsvyn. Är bokningen manuellt avbokad via stk står
+**"Manuellt avbokad"** i etiketten och i detaljvyns typfält; knappen
+**"Boka i MATCHi"** kan boka tillbaka den.
 
 > **Perioden:** kommunens API kräver `to > from`, så dygnet hämtas som
 > `[datum 00:00, nästa dygn 00:00)`. Ett anrop med `from == to` ger HTTP 400.
@@ -801,6 +830,10 @@ Stalwart-kontot `simon@simonbrundin.com` med `Reply-To: info@baldershallen.se`.
 Certifikatet är självsignerat, därav `MAIL_INSECURE_TLS=true`. Mejlet skickas
 en gång per ny konflikt; misslyckas det står `notified_at` tomt och nästa
 synk skickar om.
+
+Samma mejluppsättning används för att meddela när en kommunbokning avbokas
+manuellt via stk och när den dagliga avstämningen upptäcker att en
+kommunbokning saknas i MATCHi och bokar tillbaka den.
 
 ### Bokning av en enskild kommunbokning i MATCHi
 
@@ -880,8 +913,9 @@ Synkroniseringen är idempotent och **självåterställande**:
 | ---------------- | --------------------- | --------------------- |
 | saknas           | -                     | bokas                 |
 | finns            | rätt tid              | lämnas orörd           |
+| finns            | manuellt avbokad, samma tid | lämnas orörd     |
 | finns            | annan tid             | flyttas tillbaka       |
-| finns            | saknas                | bokas om               |
+| finns            | saknas                | bokas om (loggas `restored` och mejlas) |
 
 En bokning identifieras med `kommun_appointment_id` + `matchi_court_id`, så
 flera resurser kan peka på samma MATCHi-bana.
@@ -1212,6 +1246,8 @@ rad har `run_id` (grupperar en synkkörning), `actor` (`sync` eller
 | `comment_updated` | kommentaren speglades från kommunen |
 | `conflict_opened` / `conflict_resolved` | ärendet öppnades/stängdes |
 | `orphan_cancelled` | bokning som försvunnit ur kommunen avbokades |
+| `manually_cancelled` | kommunbokning avbokades manuellt via stk |
+| `restored` | kommunbokning saknades i MATCHi och återbokades |
 | `approved` / `rejected` / `notified` | personalens beslut |
 | `setting_changed` | en inställning ändrades |
 

@@ -111,45 +111,6 @@ func MoveBooking(client *Client) gin.HandlerFunc {
 	}
 }
 
-// CancelBooking godoc
-// @Summary		Avboka en bokning i MATCHi
-// @Description	Avbokar en bokning utan återbetalning och utan notis till kunden.
-// @Tags			matchi
-// @Accept			json
-// @Produce		json
-// @Param			body	body		CancelRequest	true	"Avbokning"
-// @Success		204		"No Content"
-// @Failure		400		{object}	ErrorResponse
-// @Failure		502		{object}	ErrorResponse
-// @Router			/matchi/bookings/cancel [post]
-func CancelBooking(client *Client) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		var req CancelRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
-			return
-		}
-
-		if err := client.Cancel(c.Request.Context(), req.SlotIDs, req.Refund); err != nil {
-			c.JSON(http.StatusBadGateway, ErrorResponse{Error: err.Error()})
-			return
-		}
-
-		c.Status(http.StatusNoContent)
-	}
-}
-
-// CancelRequest är en begäran om att avboka bokningar.
-type CancelRequest struct {
-	// @Description	MATCHis slot-id:n för de bokningar som ska avbokas
-	// @Example		["4a66b2f0-3177-4c9c-a7a5-3a54e44a9737"]
-	SlotIDs []string `json:"slot_ids" binding:"required"`
-
-	// @Description	Ge medlemmen full återbetalning vid avbokningen
-	// @Example		true
-	Refund bool `json:"refund"`
-}
-
 // parseDate tolkar ett datum i formatet YYYY-MM-DD.
 func parseDate(value string, loc *time.Location) (time.Time, error) {
 	value = strings.TrimSpace(value)

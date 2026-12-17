@@ -575,7 +575,7 @@
         },
         "/matchi/bookings/cancel": {
             "post": {
-                "description": "Avbokar en bokning utan återbetalning och utan notis till kunden.",
+                "description": "Avbokar en bokning utan notis till kunden. Avbokas en kommunbokning markeras den som manuellt avbokad och synkas inte tillbaka, och personalen meddelas via mejl.",
                 "consumes": [
                     "application/json"
                 ],
@@ -593,7 +593,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/matchi.CancelRequest"
+                            "$ref": "#/definitions/sync.CancelRequest"
                         }
                     }
                 ],
@@ -604,13 +604,19 @@
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/matchi.ErrorResponse"
+                            "$ref": "#/definitions/sync.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/sync.ErrorResponse"
                         }
                     },
                     "502": {
                         "description": "Bad Gateway",
                         "schema": {
-                            "$ref": "#/definitions/matchi.ErrorResponse"
+                            "$ref": "#/definitions/sync.ErrorResponse"
                         }
                     }
                 }
@@ -1070,25 +1076,6 @@
                 }
             }
         },
-        "matchi.CancelRequest": {
-            "type": "object",
-            "required": [
-                "slot_ids"
-            ],
-            "properties": {
-                "refund": {
-                    "description": "@Description\tGe medlemmen full återbetalning vid avbokningen\n@Example\t\ttrue",
-                    "type": "boolean"
-                },
-                "slot_ids": {
-                    "description": "@Description\tMATCHis slot-id:n för de bokningar som ska avbokas\n@Example\t\t[\"4a66b2f0-3177-4c9c-a7a5-3a54e44a9737\"]",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
         "matchi.ErrorResponse": {
             "type": "object",
             "properties": {
@@ -1515,6 +1502,33 @@
                 "summary": {
                     "description": "@Description\tKort beskrivning som personalen kan läsa\n@Example\t\tFlytta medlemmen till 2. Idrottshall 18:00-20:00.",
                     "type": "string"
+                }
+            }
+        },
+        "sync.CancelRequest": {
+            "type": "object",
+            "required": [
+                "slot_ids"
+            ],
+            "properties": {
+                "appointment_id": {
+                    "description": "@Description\tKommunbokningens id, när en kommunbokning avbokas\n@Example\t\t339289",
+                    "type": "integer"
+                },
+                "matchi_court_id": {
+                    "description": "@Description\tMATCHis id för banan/salen som bokningen ligger på\n@Example\t\t11344",
+                    "type": "integer"
+                },
+                "refund": {
+                    "description": "@Description\tGe kunden full återbetalning vid avbokningen\n@Example\t\ttrue",
+                    "type": "boolean"
+                },
+                "slot_ids": {
+                    "description": "@Description\tMATCHis slot-id:n för bokningarna som ska avbokas\n@Example\t\t[\"4a66b2f0-3177-4c9c-a7a5-3a54e44a9737\"]",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

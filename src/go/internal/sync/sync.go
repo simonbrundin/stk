@@ -24,6 +24,7 @@ import (
 	"github.com/simonbrundin/stk/internal/actorsmartbook"
 	"github.com/simonbrundin/stk/internal/mapping"
 	"github.com/simonbrundin/stk/internal/matchi"
+	"github.com/simonbrundin/stk/internal/notify"
 	"github.com/simonbrundin/stk/internal/store"
 )
 
@@ -56,6 +57,10 @@ const StatusConflict = "conflict"
 
 // StatusSynced markerar en bokning som är speglad i MATCHi.
 const StatusSynced = "synced"
+
+// StatusManuallyCancelled markerar en bokning som avbokats manuellt via stk.
+// Den synkas inte tillbaka så länge kommunens tid är oförändrad.
+const StatusManuallyCancelled = "manually_cancelled"
 
 // KommunClient hämtar bokningar från det kommunala bokningssystemet.
 type KommunClient interface {
@@ -101,10 +106,12 @@ type Store interface {
 	ClearBookingOrphanSince(ctx context.Context, kommunAppointmentID, matchiCourtID int64) error
 }
 
-// Notifier meddelar personalen om nya konflikter. Ett sammandrag per
-// körning, inte ett mejl per konflikt.
+// Notifier meddelar personalen om nya konflikter, manuella avbokningar och
+// bokningar som återbokats efter att de saknats i MATCHi.
 type Notifier interface {
 	Digest(ctx context.Context, conflicts []store.Conflict) error
+	BookingCancelled(ctx context.Context, notice notify.BookingCancellation) error
+	BookingRestored(ctx context.Context, notice notify.BookingCancellation) error
 }
 
 // Config styr hur synkroniseringen ska göras.
@@ -412,7 +419,14 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 	}
 
 	if existing == nil {
-		s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, newConflicts, report)
+		s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, newConflicts, report, nil)
+		return
+	}
+
+	// En manuell avbokning via stk gäller bara den avbokade tid som sparades.
+	// Är kommunens tid oförändrad rörs den inte - synken ska inte boka tillbaka den.
+	if isManuallyCancelled(existing, start, end) {
+		report.Skipped++
 		return
 	}
 
@@ -470,8 +484,15 @@ func (s *Syncer) syncBooking(ctx context.Context, appointment actorsmartbook.App
 		}
 	}
 
-	// Bokningen finns inte kvar i MATCHi, så den bokas om.
-	s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, newConflicts, report)
+	// Bokningen finns inte kvar i MATCHi, så den bokas om. Var det samma tid
+	// som synken förväntade sig har bokningen försvunnit, t.ex. avbokats direkt
+	// i MATCHi - då loggas och meddelas återbokningen särskilt.
+	var restoreFrom *store.Booking
+	if existing.Status == StatusSynced && existing.StartTime.Equal(start) && existing.EndTime.Equal(end) {
+		restoreFrom = existing
+	}
+
+	s.createBooking(ctx, appointment, court, start, end, courtNames, ranges, newConflicts, report, restoreFrom)
 }
 
 // maxWindowDays är kommunens API-gräns för en period.
@@ -700,6 +721,15 @@ func jsonOf(value any) map[string]any {
 	return result
 }
 
+// isManuallyCancelled avgör om bokningen avbokats manuellt via stk för samma
+// tid som kommunen fortfarande har.
+func isManuallyCancelled(existing *store.Booking, start, end time.Time) bool {
+	return existing != nil &&
+		existing.Status == StatusManuallyCancelled &&
+		existing.StartTime.Equal(start) &&
+		existing.EndTime.Equal(end)
+}
+
 // isOpenConflict avgör om en bokning redan väntar på en lösning för samma tid.
 func isOpenConflict(existing *store.Booking, start, end time.Time) bool {
 	return existing.Status == StatusConflict &&
@@ -708,7 +738,10 @@ func isOpenConflict(existing *store.Booking, start, end time.Time) bool {
 }
 
 // createBooking bokar en tid i MATCHi och sparar bokningen i databasen.
-func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, ranges map[string][]timeRange, newConflicts *[]store.Conflict, report *Report) {
+//
+// restoreFrom är satt när bokningen försvunnit från MATCHi (t.ex. avbokats
+// direkt där) och nu bokas tillbaka på samma tid.
+func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, courtNames []string, ranges map[string][]timeRange, newConflicts *[]store.Conflict, report *Report, restoreFrom *store.Booking) {
 	if s.config.DryRun {
 		report.Created++
 		return
@@ -766,19 +799,59 @@ func (s *Syncer) createBooking(ctx context.Context, appointment actorsmartbook.A
 
 	s.saveBooking(ctx, appointment, court, matchi.Slot{SlotID: result.SlotID, BookingID: result.BookingID}, start, end, report)
 
+	action := store.ActionCreated
+	detail := "bokningen skapades i MATCHi"
+	var before map[string]any
+
+	if restoreFrom != nil {
+		action = store.ActionRestored
+		detail = "bokningen saknades i MATCHi och återbokades"
+		before = jsonOf(map[string]any{
+			"matchi_booking_id": restoreFrom.MatchiBookingID,
+			"matchi_slot_id":    restoreFrom.MatchiSlotID,
+			"start":             restoreFrom.StartTime,
+			"end":               restoreFrom.EndTime,
+		})
+	}
+
 	s.logChange(ctx, store.Change{
-		Action:              store.ActionCreated,
+		Action:              action,
 		KommunAppointmentID: appointment.ID,
 		MatchiCourtID:       court.MatchiCourtID,
 		MatchiBookingID:     result.BookingID,
 		MatchiSlotID:        result.SlotID,
+		Before:              before,
 		After:               jsonOf(map[string]any{"start": start, "end": end, "court": court.MatchiCourtName}),
-		Detail:              "bokningen skapades i MATCHi",
+		Detail:              detail,
 	})
 
 	s.resolveOpenConflict(ctx, appointment, court)
 
+	if restoreFrom != nil {
+		s.notifyRestored(ctx, appointment, court, start, end, report)
+	}
+
 	report.Created++
+}
+
+// notifyRestored mejlar personalen när en bokning som saknats i MATCHi har
+// bokats tillbaka.
+func (s *Syncer) notifyRestored(ctx context.Context, appointment actorsmartbook.Appointment, court store.CourtMapping, start, end time.Time, report *Report) {
+	if s.config.Notifier == nil {
+		return
+	}
+
+	notice := notify.BookingCancellation{
+		AppointmentID: appointment.ID,
+		CourtName:     court.MatchiCourtName,
+		Start:         start,
+		End:           end,
+		Description:   appointment.Description,
+	}
+
+	if err := s.config.Notifier.BookingRestored(ctx, notice); err != nil {
+		report.Errors = append(report.Errors, fmt.Sprintf("kunde inte skicka mejl om återbokad bokning %d: %v", appointment.ID, err))
+	}
 }
 
 // moveBooking flyttar en befintlig bokning i MATCHi.
@@ -1396,6 +1469,12 @@ func (s *Syncer) handleOrphans(ctx context.Context, seen map[int64]bool, from, t
 	}
 
 	for _, booking := range bookings {
+		// Manuellt avbokade bokningar lämnas orörda, även om kommunbokningen
+		// skulle försvinna.
+		if booking.Status == StatusManuallyCancelled {
+			continue
+		}
+
 		if seen[booking.KommunAppointmentID] {
 			if booking.OrphanSince != nil {
 				if err := s.store.ClearBookingOrphanSince(ctx, booking.KommunAppointmentID, booking.MatchiCourtID); err != nil {

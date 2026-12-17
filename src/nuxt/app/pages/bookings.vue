@@ -132,6 +132,9 @@ interface Block {
 
   /** Kommunbokningen, när blocket hör till en sådan. */
   appointment?: Appointment
+
+  /** True när kommunbokningen avbokats manuellt via stk. */
+  manuallyCancelled?: boolean
 }
 
 interface CourtRow {
@@ -567,12 +570,19 @@ async function confirmCancel(): Promise<void> {
   }
 
   const slotIDs = block.slotIds && block.slotIds.length > 0 ? block.slotIds : [block.slotId]
+  const appointment = block.kind === 'kommun' ? block.appointment : undefined
+  const court = appointment ? courtFor(appointment) : undefined
 
   cancelling.value = true
   cancelError.value = null
 
   try {
-    await cancelMatchiBooking({ slot_ids: slotIDs, refund: true })
+    await cancelMatchiBooking({
+      slot_ids: slotIDs,
+      refund: true,
+      appointment_id: appointment?.id,
+      matchi_court_id: court?.matchi_court_id,
+    })
     cancelling.value = false
     closeCancelConfirm()
     closeSelected()
@@ -609,6 +619,16 @@ function blockTime(block: Block): string {
   return `${formatTime(new Date(block.start).toISOString())}–${formatTime(new Date(block.end).toISOString())}`
 }
 
+/** Om kommunbokningen avbokats manuellt via stk. */
+function isManuallyCancelled(appointment: Appointment, court: CourtMapping | undefined): boolean {
+  return localBookings.value.some(
+    (booking) =>
+      booking.kommun_appointment_id === appointment.id &&
+      booking.status === 'manually_cancelled' &&
+      (court === undefined || booking.matchi_court_id === court.matchi_court_id),
+  )
+}
+
 /** MATCHi-banan som en kommunbokning hör till. */
 function courtFor(appointment: Appointment): CourtMapping | undefined {
   const location = appointment.location.trim().toLowerCase()
@@ -642,6 +662,7 @@ const pendingAppointments = computed(() =>
 const pendingBlocks = computed<Block[]>(() =>
   pendingAppointments.value.map((appointment) => {
     const court = courtFor(appointment)
+    const manuallyCancelled = isManuallyCancelled(appointment, court)
     const { customer, comment } = splitLabel(
       appointment.description || appointment.location || 'Kommunbokning',
     )
@@ -651,9 +672,10 @@ const pendingBlocks = computed<Block[]>(() =>
       end: new Date(appointment.end).getTime(),
       court: court?.matchi_court_name ?? appointment.location,
       kind: 'kommun-utan-matchi',
-      label: customer,
+      label: manuallyCancelled ? `Manuellt avbokad · ${customer}` : customer,
       comment,
       appointment,
+      manuallyCancelled,
     }
   }),
 )
@@ -1013,7 +1035,7 @@ onUnmounted(() => {
           <dd>{{ blockTime(selected) }}</dd>
 
           <dt>Typ</dt>
-          <dd>{{ kindLabel(selected.kind) }}</dd>
+          <dd>{{ selected.manuallyCancelled ? 'Manuellt avbokad' : kindLabel(selected.kind) }}</dd>
 
           <template v-if="selected.comment">
             <dt>Kommentar</dt>
@@ -1095,8 +1117,12 @@ onUnmounted(() => {
           {{ selected.label }} på {{ selected.court }}, {{ blockTime(selected) }}, avbokas i MATCHi.
         </p>
         <p class="confirm__hint">
-          Kommunens bokningssystem påverkas inte. Eventuell betalning återbetalas och inget meddelande skickas
-          till kunden.
+          <template v-if="selected.kind === 'kommun'">
+            Kommunens bokningssystem påverkas inte. Bokningen markeras som manuellt avbokad och synkas inte
+            tillbaka.
+          </template>
+          <template v-else>Kommunens bokningssystem påverkas inte.</template>
+          Eventuell betalning återbetalas och inget meddelande skickas till kunden.
         </p>
 
         <span v-if="cancelError" class="modal__error">{{ cancelError }}</span>

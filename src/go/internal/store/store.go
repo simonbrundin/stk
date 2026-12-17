@@ -356,6 +356,20 @@ func (s *Store) ListBookingsInRange(ctx context.Context, from, to time.Time) ([]
 	return bookings, rows.Err()
 }
 
+// SetBookingStatus uppdaterar status för en bokning.
+func (s *Store) SetBookingStatus(ctx context.Context, kommunAppointmentID, matchiCourtID int64, status string) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE bookings
+		SET status = $3, updated_at = NOW()
+		WHERE kommun_appointment_id = $1 AND matchi_court_id = $2`,
+		kommunAppointmentID, matchiCourtID, status)
+	if err != nil {
+		return fmt.Errorf("store: set booking status: %w", err)
+	}
+
+	return nil
+}
+
 // DeleteBooking tar bort en bokning ur databasen.
 func (s *Store) DeleteBooking(ctx context.Context, kommunAppointmentID, matchiCourtID int64) error {
 	_, err := s.db.ExecContext(ctx, `
