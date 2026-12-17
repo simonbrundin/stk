@@ -40,9 +40,17 @@ spec:
   monitoring:
     enablePodMonitor: true
 
-  # Backupen tas på en replik när en sådan finns - med en instans blir
-  # det primary. Barman Cloud är WAL-arkiverare; destination, nycklar och
-  # retention ligger i ObjectStore stk-db-backups.
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "100m"
+    limits:
+      memory: "1Gi"
+      cpu: "500m"
+
+  # Backupen tas på en replik (target prefer-standby). Barman Cloud är
+  # WAL-arkiverare; destination, nycklar och retention ligger i ObjectStore
+  # stk-db-backups.
   backup:
     target: prefer-standby
   plugins:
