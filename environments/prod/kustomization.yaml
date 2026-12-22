@@ -158,6 +158,27 @@ patches:
         name: MAIL_ENABLED
         value: "true"
 - target:
+    kind: Deployment
+    name: go-api
+  patch: |-
+    - op: replace
+      path: /spec/replicas
+      value: 2
+- target:
+    kind: Deployment
+    name: nuxt-app
+  patch: |-
+    - op: replace
+      path: /spec/replicas
+      value: 2
+- target:
+    kind: Deployment
+    name: rust-api
+  patch: |-
+    - op: replace
+      path: /spec/replicas
+      value: 2
+- target:
     kind: Namespace
   patch: |-
     - op: add
